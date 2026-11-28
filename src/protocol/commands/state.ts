@@ -182,6 +182,29 @@ export const serverModsRemoveBodySchema = z
   })
   .strict();
 
+export const serverModsToggleBodySchema = z
+  .object({
+    server_id: serverIdSchema,
+    file: modFileNameSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+
+export const serverModsReplaceBodySchema = z
+  .object({
+    server_id: serverIdSchema,
+    old_file: modFileNameSchema,
+    file: modFileNameSchema,
+    url: z.string().url().max(2048),
+    source: modSourceSchema,
+    project_id: z.string().min(1).max(128).optional(),
+    version_id: z.string().min(1).max(128).optional(),
+    sha1: sha1HexSchema.optional(),
+    sha256: sha256HexSchema.optional(),
+    sha512: sha512HexSchema.optional(),
+  })
+  .strict();
+
 export const serverOriginPlanBodySchema = z
   .object({
     server_id: serverIdSchema,
@@ -267,6 +290,8 @@ export const serverDeployServerpackBodySchema = z
 export type ServerModsListBody = z.infer<typeof serverModsListBodySchema>;
 export type ServerModsInstallBody = z.infer<typeof serverModsInstallBodySchema>;
 export type ServerModsRemoveBody = z.infer<typeof serverModsRemoveBodySchema>;
+export type ServerModsToggleBody = z.infer<typeof serverModsToggleBodySchema>;
+export type ServerModsReplaceBody = z.infer<typeof serverModsReplaceBodySchema>;
 export type ServerOriginPlanBody = z.infer<typeof serverOriginPlanBodySchema>;
 export type ServerOriginApplyBody = z.infer<typeof serverOriginApplyBodySchema>;
 export type ServerOriginUnlinkBody = z.infer<typeof serverOriginUnlinkBodySchema>;
@@ -291,6 +316,20 @@ export const serverModsRemoveCommand = defineCommand({
   level: "session",
   minRole: "editor",
   body: serverModsRemoveBodySchema,
+});
+
+export const serverModsToggleCommand = defineCommand({
+  type: "server.mods.toggle",
+  level: "session",
+  minRole: "editor",
+  body: serverModsToggleBodySchema,
+});
+
+export const serverModsReplaceCommand = defineCommand({
+  type: "server.mods.replace",
+  level: "session",
+  minRole: "editor",
+  body: serverModsReplaceBodySchema,
 });
 
 export const serverOriginPlanCommand = defineCommand({
@@ -332,6 +371,8 @@ export const STATE_COMMANDS = [
   serverModsListCommand,
   serverModsInstallCommand,
   serverModsRemoveCommand,
+  serverModsToggleCommand,
+  serverModsReplaceCommand,
   serverOriginPlanCommand,
   serverOriginApplyCommand,
   serverOriginUnlinkCommand,

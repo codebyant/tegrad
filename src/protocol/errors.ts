@@ -49,6 +49,7 @@ export type ProtocolErrorCode =
   | "plan_expired"
   | "plan_stale"
   | "mod_not_found"
+  | "mod_conflict"
   | "mod_already_exists"
   | "backup_not_found"
   | "backup_failed"

@@ -30,6 +30,8 @@ import {
   type ServerModEntry,
   type ServerModsInstallBody,
   type ServerModsRemoveBody,
+  type ServerModsReplaceBody,
+  type ServerModsToggleBody,
   type ServerOrigin,
   type ServerOriginApplyBody,
   type ServerOriginPlanBody,
@@ -38,6 +40,8 @@ import {
   serverDeployServerpackBodySchema,
   serverModsInstallBodySchema,
   serverModsRemoveBodySchema,
+  serverModsReplaceBodySchema,
+  serverModsToggleBodySchema,
   serverOriginApplyBodySchema,
   serverOriginPlanBodySchema,
   serverWorldImportBodySchema,
@@ -59,6 +63,7 @@ import {
   downloadVerifiedBuffer,
 } from "./download";
 import { assertVersionLoaderUnlocked, isVersionLoaderLocked } from "./lock";
+import { DISABLED_SUFFIX, type ServerModView, scanServerMods } from "./mod-manifest";
 import {
   buildOriginSyncChanges,
   emptyOriginSyncState,
@@ -106,7 +111,21 @@ export interface ModsListResult {
   readonly server_id: string;
   readonly origin: ServerOrigin;
   readonly version_loader_locked: boolean;
-  readonly mods: readonly ServerModEntry[];
+  readonly mods: readonly ServerModView[];
+}
+
+export interface ModToggleResult {
+  readonly server_id: string;
+  readonly file: string;
+  readonly enabled: boolean;
+}
+
+export interface ModReplaceResult {
+  readonly server_id: string;
+  readonly old_file: string;
+  readonly mod: ServerModEntry;
+  readonly enabled: boolean;
+  readonly bytes: number;
 }
 
 export interface ModInstallResult {
@@ -178,9 +197,11 @@ interface StoredOriginPlan {
 }
 
 export interface StateManager {
-  listMods(serverId: string): ModsListResult;
+  listMods(serverId: string): Promise<ModsListResult>;
   installMod(params: ServerModsInstallBody): Promise<ModInstallResult>;
   removeMod(params: ServerModsRemoveBody): ModRemoveResult;
+  toggleMod(params: ServerModsToggleBody): ModToggleResult;
+  replaceMod(params: ServerModsReplaceBody): Promise<ModReplaceResult>;
   unlinkOrigin(serverId: string): OriginUnlinkResult;
   updateVersionLoader(params: UpdateVersionLoaderParams): ServerMetadata;
   planOriginSync(params: ServerOriginPlanBody): OriginPlanResult;
@@ -455,14 +476,176 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
     }
   }
 
-  function listMods(serverId: string): ModsListResult {
+  async function listMods(serverId: string): Promise<ModsListResult> {
     const validId = assertValidServerId(serverId);
     const meta = readServerMetadata(serversDir, validId);
+    const mods = await scanServerMods({
+      serversDir,
+      serverId: validId,
+      meta,
+      permissions: permissionContext,
+      ...(options.logger !== undefined ? { logger: options.logger } : {}),
+      now,
+    });
     return {
       server_id: validId,
       origin: meta.origin ?? null,
       version_loader_locked: isVersionLoaderLocked(meta),
-      mods: meta.mods ?? [],
+      mods,
+    };
+  }
+
+  function modExists(serverId: string, relPath: string): boolean {
+    const resolved = resolveConfinedPath({
+      serversBaseDir: serversDir,
+      serverId,
+      relPath,
+      allowRoot: false,
+    });
+    return existsSync(resolved.fullPath);
+  }
+
+  /** Where a recorded mod sits on disk: its own name, or the `.disabled` copy. */
+  function locateModFile(
+    serverId: string,
+    file: string,
+  ): { readonly relPath: string; readonly enabled: boolean } | null {
+    const enabledPath = `${MODS_DIR}/${file}`;
+    if (modExists(serverId, enabledPath)) {
+      return { relPath: enabledPath, enabled: true };
+    }
+    const disabledPath = `${MODS_DIR}/${file}${DISABLED_SUFFIX}`;
+    if (modExists(serverId, disabledPath)) {
+      return { relPath: disabledPath, enabled: false };
+    }
+    return null;
+  }
+
+  function toggleMod(params: ServerModsToggleBody): ModToggleResult {
+    const parsed = serverModsToggleBodySchema.safeParse(params);
+    if (!parsed.success) {
+      throw new ProtocolError("invalid_body", "Invalid server.mods.toggle parameters");
+    }
+    const { server_id: serverId, enabled } = parsed.data;
+    const safeFile = validateSingleFileName(parsed.data.file);
+    const located = locateModFile(serverId, safeFile);
+    if (located === null) {
+      throw new ProtocolError("mod_not_found", `Mod "${safeFile}" not found on server ${serverId}`);
+    }
+    if (located.enabled !== enabled) {
+      const fromResolved = resolveConfinedPath({
+        serversBaseDir: serversDir,
+        serverId,
+        relPath: located.relPath,
+        allowRoot: false,
+      });
+      const toResolved = resolveConfinedPath({
+        serversBaseDir: serversDir,
+        serverId,
+        relPath: enabled ? `${MODS_DIR}/${safeFile}` : `${MODS_DIR}/${safeFile}${DISABLED_SUFFIX}`,
+        allowRoot: false,
+      });
+      if (lstatSync(fromResolved.fullPath).isSymbolicLink()) {
+        throw new FileManagerError("symlink_forbidden", `Refusing to rename symlink "${safeFile}"`);
+      }
+      if (existsSync(toResolved.fullPath)) {
+        throw new ProtocolError(
+          "mod_conflict",
+          `Both "${safeFile}" and its disabled copy exist on server ${serverId}`,
+        );
+      }
+      renameSync(fromResolved.fullPath, toResolved.fullPath);
+    }
+    options.logger?.info("Toggled server mod", { serverId, file: safeFile, enabled });
+    return { server_id: serverId, file: safeFile, enabled };
+  }
+
+  async function replaceMod(params: ServerModsReplaceBody): Promise<ModReplaceResult> {
+    const parsed = serverModsReplaceBodySchema.safeParse(params);
+    if (!parsed.success) {
+      throw new ProtocolError("invalid_body", "Invalid server.mods.replace parameters");
+    }
+    const {
+      server_id: serverId,
+      url,
+      source,
+      project_id,
+      version_id,
+      sha1,
+      sha256,
+      sha512,
+    } = parsed.data;
+    const oldFile = validateSingleFileName(parsed.data.old_file);
+    const safeFile = validateSingleFileName(parsed.data.file);
+    const located = locateModFile(serverId, oldFile);
+    if (located === null) {
+      throw new ProtocolError("mod_not_found", `Mod "${oldFile}" not found on server ${serverId}`);
+    }
+
+    const downloaded = await downloadVerifiedBuffer({
+      url,
+      allowedHosts,
+      expectedHashes: { sha1, sha256, sha512 },
+      maxBytes: maxModBytes,
+      ...(options.maxRedirects !== undefined ? { maxRedirects: options.maxRedirects } : {}),
+      ...(options.downloadTimeoutMs !== undefined ? { timeoutMs: options.downloadTimeoutMs } : {}),
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    });
+
+    // A disabled mod stays disabled after its version changes.
+    const targetRel = located.enabled
+      ? `${MODS_DIR}/${safeFile}`
+      : `${MODS_DIR}/${safeFile}${DISABLED_SUFFIX}`;
+    const targetResolved = resolveConfinedPath({
+      serversBaseDir: serversDir,
+      serverId,
+      relPath: targetRel,
+      allowRoot: false,
+    });
+    writeConfinedFileAtomic(targetResolved, downloaded.data, {
+      createParents: true,
+      permissions: permissionContext,
+    });
+    if (located.relPath !== targetRel) {
+      removeConfinedFileIfExists(serversDir, serverId, located.relPath);
+    }
+
+    // Read after the download so the entry list is the current one.
+    const meta = readServerMetadata(serversDir, serverId);
+    const previous = (meta.mods ?? []).find((m) => m.file === oldFile);
+    const newEntry: ServerModEntry = {
+      file: safeFile,
+      source,
+      ...(project_id !== undefined ? { project_id } : {}),
+      ...(version_id !== undefined ? { version_id } : {}),
+      sha1: downloaded.sha1,
+      sha256: downloaded.sha256,
+      sha512: downloaded.sha512,
+      // A modpack mod keeps its layer, so the next modpack update still lists it.
+      layer: previous?.layer ?? "user",
+    };
+    const keptMods = (meta.mods ?? []).filter((m) => m.file !== oldFile && m.file !== safeFile);
+    writeServerMetadata(
+      serversDir,
+      {
+        ...meta,
+        mods: [...keptMods, newEntry].sort((a, b) => a.file.localeCompare(b.file)),
+      },
+      permissionContext,
+    );
+
+    options.logger?.info("Replaced server mod", {
+      serverId,
+      oldFile,
+      file: safeFile,
+      layer: newEntry.layer,
+    });
+    return {
+      server_id: serverId,
+      old_file: oldFile,
+      mod: newEntry,
+      enabled: located.enabled,
+      bytes: downloaded.bytes,
     };
   }
 
@@ -543,11 +726,17 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
 
     const existingMods = meta.mods ?? [];
     const targetEntry = existingMods.find((m) => m.file === safeFile);
-    const removedFromDisk = removeConfinedFileIfExists(
+    const removedEnabled = removeConfinedFileIfExists(
       serversDir,
       serverId,
       `${MODS_DIR}/${safeFile}`,
     );
+    const removedDisabled = removeConfinedFileIfExists(
+      serversDir,
+      serverId,
+      `${MODS_DIR}/${safeFile}${DISABLED_SUFFIX}`,
+    );
+    const removedFromDisk = removedEnabled || removedDisabled;
 
     if (!removedFromDisk && targetEntry === undefined) {
       throw new ProtocolError("mod_not_found", `Mod "${safeFile}" not found on server ${serverId}`);
@@ -1254,6 +1443,8 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
     listMods,
     installMod,
     removeMod,
+    toggleMod,
+    replaceMod,
     unlinkOrigin,
     updateVersionLoader,
     planOriginSync,
@@ -1263,9 +1454,9 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
 }
 
 export function registerStateHandlers(queue: CommandQueue, manager: StateManager): void {
-  queue.registerHandler("server.mods.list", (opened, ctx) => {
+  queue.registerHandler("server.mods.list", async (opened, ctx) => {
     const body = opened.body as { readonly server_id: string };
-    const result = manager.listMods(body.server_id);
+    const result = await manager.listMods(body.server_id);
     ctx.sendEvent("server.mods.list.result", result);
   });
 
@@ -1279,6 +1470,18 @@ export function registerStateHandlers(queue: CommandQueue, manager: StateManager
     const body = opened.body as ServerModsRemoveBody;
     const result = manager.removeMod(body);
     ctx.sendEvent("server.mods.removed", result);
+  });
+
+  queue.registerHandler("server.mods.toggle", (opened, ctx) => {
+    const body = opened.body as ServerModsToggleBody;
+    const result = manager.toggleMod(body);
+    ctx.sendEvent("server.mods.toggled", result);
+  });
+
+  queue.registerHandler("server.mods.replace", async (opened, ctx) => {
+    const body = opened.body as ServerModsReplaceBody;
+    const result = await manager.replaceMod(body);
+    ctx.sendEvent("server.mods.replaced", result);
   });
 
   queue.registerHandler("server.origin.plan", (opened, ctx) => {

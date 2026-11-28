@@ -107,7 +107,7 @@ afterEach(() => {
 });
 
 describe("metadata backwards compatibility and config cdn_host", () => {
-  test("reads legacy v1 tegrad-server.json without mods/origin/origin_sync", () => {
+  test("reads legacy v1 tegrad-server.json without mods/origin/origin_sync", async () => {
     const serversDir = makeTempDir("tegrad-state-compat-");
     const serverDir = join(serversDir, "legacy-1");
     mkdirSync(serverDir, { recursive: true });
@@ -134,7 +134,7 @@ describe("metadata backwards compatibility and config cdn_host", () => {
     expect(isVersionLoaderLocked(meta)).toBe(false);
 
     const mgr = createStateManager({ serversDir });
-    const list = mgr.listMods("legacy-1");
+    const list = await mgr.listMods("legacy-1");
     expect(list.mods).toEqual([]);
     expect(list.origin).toBeNull();
     expect(list.version_loader_locked).toBe(false);
@@ -390,7 +390,7 @@ describe("StateManager: mods, version/loader lock, origin sync, and server pack 
       Buffer.from(modBytes),
     );
 
-    const listed = mgr.listMods("srv-1");
+    const listed = await mgr.listMods("srv-1");
     expect(listed.mods.length).toBe(1);
     expect(listed.mods[0]?.file).toBe("fabric-api.jar");
 
@@ -400,7 +400,7 @@ describe("StateManager: mods, version/loader lock, origin sync, and server pack 
     expect(existsSync(join(serversDir, "srv-1", "mods", "fabric-api.jar"))).toBe(false);
   });
 
-  test("version/loader lock enforced when linked to modpack and unlocked by server.origin.unlink", () => {
+  test("version/loader lock enforced when linked to modpack and unlocked by server.origin.unlink", async () => {
     const serversDir = makeTempDir("tegrad-state-lock-");
     createTestServer(serversDir, "srv-lock", {
       origin: {
@@ -420,7 +420,7 @@ describe("StateManager: mods, version/loader lock, origin sync, and server pack 
     });
 
     const mgr = createStateManager({ serversDir });
-    expect(mgr.listMods("srv-lock").version_loader_locked).toBe(true);
+    expect((await mgr.listMods("srv-lock")).version_loader_locked).toBe(true);
 
     expect(() =>
       mgr.updateVersionLoader({
@@ -853,6 +853,29 @@ describe("state commands protocol & runtime wiring", () => {
       );
       exercised.add("server.mods.install");
       expect(installRes.ack?.body.ok).toBe(true);
+
+      const toggleRes = await send(
+        "server.mods.toggle",
+        { server_id: "srv-rt", file: "m.jar", enabled: false },
+        true,
+      );
+      exercised.add("server.mods.toggle");
+      expect(toggleRes.ack?.body.ok).toBe(true);
+
+      const replaceRes = await send(
+        "server.mods.replace",
+        {
+          server_id: "srv-rt",
+          old_file: "m.jar",
+          file: "m.jar",
+          url: "https://cdn.modrinth.com/m.jar",
+          source: "modrinth",
+          sha256: sha256Hex(modBytes),
+        },
+        true,
+      );
+      exercised.add("server.mods.replace");
+      expect(replaceRes.ack?.body.ok).toBe(true);
 
       const removeRes = await send(
         "server.mods.remove",
