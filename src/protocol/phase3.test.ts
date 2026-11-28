@@ -673,6 +673,7 @@ const MIN_ROLE: Record<string, Role> = {
   "server.mods.remove": "editor",
   "server.mods.toggle": "editor",
   "server.mods.replace": "editor",
+  "server.mods.identify": "editor",
   "server.origin.plan": "editor",
   "server.origin.apply": "editor",
   "server.origin.unlink": "editor",

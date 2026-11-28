@@ -18,7 +18,12 @@ import { createZipBuffer } from "../files";
 import type { FetchLike } from "../server/download";
 import { type ServerMetadata, writeServerMetadata } from "../server/registry";
 import { createStateManager } from "./manager";
-import { MODS_MANIFEST_PATH, parseModsToml, readJarMetadata } from "./mod-manifest";
+import {
+  curseforgeFingerprint,
+  MODS_MANIFEST_PATH,
+  parseModsToml,
+  readJarMetadata,
+} from "./mod-manifest";
 
 const tempDirs: string[] = [];
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -339,5 +344,62 @@ describe("server mods toggle and replace", () => {
     expect(mgr.removeMod({ server_id: "srv", file: "a.jar" }).removed).toBe(true);
     expect(existsSync(join(mods, "a.jar.disabled"))).toBe(false);
     expect((await mgr.listMods("srv")).mods).toEqual([]);
+  });
+});
+
+describe("curseforge fingerprint", () => {
+  test("leaves whitespace bytes out", () => {
+    expect(curseforgeFingerprint(encode("a b\tc\r\nd"))).toBe(
+      curseforgeFingerprint(encode("abcd")),
+    );
+  });
+
+  test("covers every tail length", () => {
+    const seen = new Set(
+      ["", "a", "ab", "abc", "abcd", "abcde"].map((s) => curseforgeFingerprint(encode(s))),
+    );
+    expect(seen.size).toBe(6);
+  });
+});
+
+describe("server mods identify", () => {
+  test("links mods with no project and keeps projects already recorded", async () => {
+    const serversDir = makeServer({
+      mods: [
+        { file: "pack.jar", source: "curseforge", layer: "origin" },
+        { file: "known.jar", source: "modrinth", project_id: "keep", layer: "user" },
+      ],
+    });
+    const mods = join(serversDir, "srv", "mods");
+    writeFileSync(join(mods, "pack.jar"), "a");
+    writeFileSync(join(mods, "known.jar"), "b");
+    writeFileSync(join(mods, "hand.jar.disabled"), "c");
+    const mgr = createStateManager({ serversDir });
+
+    const result = mgr.identifyMods({
+      server_id: "srv",
+      mods: [
+        { file: "pack.jar", source: "curseforge", project_id: "238222", version_id: "5101366" },
+        { file: "known.jar", source: "modrinth", project_id: "other" },
+        { file: "hand.jar", source: "modrinth", project_id: "P7dR8mSH", version_id: "v9" },
+        { file: "ghost.jar", source: "modrinth", project_id: "x" },
+      ],
+    });
+    expect(result.updated).toBe(2);
+
+    const byFile = new Map((await mgr.listMods("srv")).mods.map((m) => [m.file, m]));
+    expect(byFile.get("pack.jar")).toMatchObject({
+      project_id: "238222",
+      version_id: "5101366",
+      layer: "origin",
+    });
+    expect(byFile.get("known.jar")?.project_id).toBe("keep");
+    expect(byFile.get("hand.jar")).toMatchObject({
+      project_id: "P7dR8mSH",
+      tracked: true,
+      enabled: false,
+    });
+    expect(byFile.has("ghost.jar")).toBe(false);
+    expect(byFile.get("pack.jar")?.cf_fingerprint).toBe(curseforgeFingerprint(encode("a")));
   });
 });

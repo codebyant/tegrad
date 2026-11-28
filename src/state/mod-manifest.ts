@@ -35,6 +35,7 @@ const manifestEntrySchema = z.object({
   size_bytes: z.number().int().nonnegative(),
   mtime_ms: z.number().nonnegative(),
   sha1: z.string().regex(/^[0-9a-f]{40}$/),
+  cf_fingerprint: z.number().int().nonnegative().max(0xffffffff).optional(),
   mod_id: z.string().max(128).optional(),
   name: z.string().max(256).optional(),
   version: z.string().max(128).optional(),
@@ -60,6 +61,8 @@ export interface ServerModView extends ServerModEntry {
   /** False for a jar someone put in the folder by hand. */
   readonly tracked: boolean;
   readonly size_bytes?: number;
+  /** CurseForge fingerprint of the jar, used to find mods that have no project recorded. */
+  readonly cf_fingerprint?: number;
   readonly mod_id?: string;
   readonly name?: string;
   readonly version?: string;
@@ -276,6 +279,46 @@ export function readJarMetadata(buffer: Uint8Array): JarMetadata {
   return {};
 }
 
+/**
+ * The fingerprint CurseForge indexes files by: 32-bit MurmurHash2 with seed 1 over the
+ * file's bytes, leaving out tabs, line feeds, carriage returns and spaces.
+ */
+export function curseforgeFingerprint(data: Uint8Array): number {
+  const kept = new Uint8Array(data.byteLength);
+  let length = 0;
+  for (const byte of data) {
+    if (byte !== 9 && byte !== 10 && byte !== 13 && byte !== 32) {
+      kept[length++] = byte;
+    }
+  }
+  const m = 0x5bd1e995;
+  let h = (1 ^ length) >>> 0;
+  let i = 0;
+  while (length - i >= 4) {
+    let k =
+      (kept[i] ?? 0) |
+      ((kept[i + 1] ?? 0) << 8) |
+      ((kept[i + 2] ?? 0) << 16) |
+      ((kept[i + 3] ?? 0) << 24);
+    k = Math.imul(k, m);
+    k ^= k >>> 24;
+    k = Math.imul(k, m);
+    h = Math.imul(h, m) ^ k;
+    i += 4;
+  }
+  const rest = length - i;
+  if (rest === 3) h ^= (kept[i + 2] ?? 0) << 16;
+  if (rest >= 2) h ^= (kept[i + 1] ?? 0) << 8;
+  if (rest >= 1) {
+    h ^= kept[i] ?? 0;
+    h = Math.imul(h, m);
+  }
+  h ^= h >>> 13;
+  h = Math.imul(h, m);
+  h ^= h >>> 15;
+  return h >>> 0;
+}
+
 /** The name Tegra records for a jar, without the `.disabled` suffix. */
 export function baseModFileName(diskName: string): string {
   return diskName.toLowerCase().endsWith(DISABLED_SUFFIX)
@@ -391,7 +434,8 @@ export async function scanServerMods(options: ScanServerModsOptions): Promise<Se
     if (
       previous !== undefined &&
       previous.size_bytes === stats.size &&
-      previous.mtime_ms === Math.floor(stats.mtimeMs)
+      previous.mtime_ms === Math.floor(stats.mtimeMs) &&
+      previous.cf_fingerprint !== undefined
     ) {
       fresh.push(previous);
       continue;
@@ -407,6 +451,7 @@ export async function scanServerMods(options: ScanServerModsOptions): Promise<Se
         size_bytes: stats.size,
         mtime_ms: Math.floor(stats.mtimeMs),
         sha1: createHash("sha1").update(data).digest("hex"),
+        cf_fingerprint: curseforgeFingerprint(data),
         ...metadata,
       };
     } catch (err) {

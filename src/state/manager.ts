@@ -28,6 +28,7 @@ import {
   type ServerDeployServerpackBody,
   type ServerLoader,
   type ServerModEntry,
+  type ServerModsIdentifyBody,
   type ServerModsInstallBody,
   type ServerModsRemoveBody,
   type ServerModsReplaceBody,
@@ -38,6 +39,7 @@ import {
   type ServerOriginSyncState,
   type ServerWorldImportBody,
   serverDeployServerpackBodySchema,
+  serverModsIdentifyBodySchema,
   serverModsInstallBodySchema,
   serverModsRemoveBodySchema,
   serverModsReplaceBodySchema,
@@ -128,6 +130,11 @@ export interface ModReplaceResult {
   readonly bytes: number;
 }
 
+export interface ModIdentifyResult {
+  readonly server_id: string;
+  readonly updated: number;
+}
+
 export interface ModInstallResult {
   readonly server_id: string;
   readonly mod: ServerModEntry;
@@ -202,6 +209,7 @@ export interface StateManager {
   removeMod(params: ServerModsRemoveBody): ModRemoveResult;
   toggleMod(params: ServerModsToggleBody): ModToggleResult;
   replaceMod(params: ServerModsReplaceBody): Promise<ModReplaceResult>;
+  identifyMods(params: ServerModsIdentifyBody): ModIdentifyResult;
   unlinkOrigin(serverId: string): OriginUnlinkResult;
   updateVersionLoader(params: UpdateVersionLoaderParams): ServerMetadata;
   planOriginSync(params: ServerOriginPlanBody): OriginPlanResult;
@@ -558,6 +566,52 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
     }
     options.logger?.info("Toggled server mod", { serverId, file: safeFile, enabled });
     return { server_id: serverId, file: safeFile, enabled };
+  }
+
+  /**
+   * Records which project a mod comes from, for mods Tegra could not tell yet (server pack
+   * contents, jars put in the folder by hand). A project already recorded is never replaced.
+   */
+  function identifyMods(params: ServerModsIdentifyBody): ModIdentifyResult {
+    const parsed = serverModsIdentifyBodySchema.safeParse(params);
+    if (!parsed.success) {
+      throw new ProtocolError("invalid_body", "Invalid server.mods.identify parameters");
+    }
+    const serverId = parsed.data.server_id;
+    const meta = readServerMetadata(serversDir, serverId);
+    const byFile = new Map((meta.mods ?? []).map((mod) => [mod.file, mod]));
+    let updated = 0;
+    for (const item of parsed.data.mods) {
+      const file = validateSingleFileName(item.file);
+      const link = {
+        source: item.source,
+        project_id: item.project_id,
+        ...(item.version_id !== undefined ? { version_id: item.version_id } : {}),
+      };
+      const existing = byFile.get(file);
+      if (existing !== undefined) {
+        if (existing.project_id !== undefined) {
+          continue;
+        }
+        byFile.set(file, { ...existing, ...link });
+        updated++;
+        continue;
+      }
+      if (locateModFile(serverId, file) === null) {
+        continue;
+      }
+      byFile.set(file, { file, ...link, layer: "user" });
+      updated++;
+    }
+    if (updated > 0) {
+      writeServerMetadata(
+        serversDir,
+        { ...meta, mods: [...byFile.values()].sort((a, b) => a.file.localeCompare(b.file)) },
+        permissionContext,
+      );
+      options.logger?.info("Identified server mods", { serverId, updated });
+    }
+    return { server_id: serverId, updated };
   }
 
   async function replaceMod(params: ServerModsReplaceBody): Promise<ModReplaceResult> {
@@ -1445,6 +1499,7 @@ export function createStateManager(options: StateManagerOptions = {}): StateMana
     removeMod,
     toggleMod,
     replaceMod,
+    identifyMods,
     unlinkOrigin,
     updateVersionLoader,
     planOriginSync,
@@ -1476,6 +1531,12 @@ export function registerStateHandlers(queue: CommandQueue, manager: StateManager
     const body = opened.body as ServerModsToggleBody;
     const result = manager.toggleMod(body);
     ctx.sendEvent("server.mods.toggled", result);
+  });
+
+  queue.registerHandler("server.mods.identify", (opened, ctx) => {
+    const body = opened.body as ServerModsIdentifyBody;
+    const result = manager.identifyMods(body);
+    ctx.sendEvent("server.mods.identified", result);
   });
 
   queue.registerHandler("server.mods.replace", async (opened, ctx) => {

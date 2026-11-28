@@ -877,6 +877,14 @@ describe("state commands protocol & runtime wiring", () => {
       exercised.add("server.mods.replace");
       expect(replaceRes.ack?.body.ok).toBe(true);
 
+      const identifyRes = await send(
+        "server.mods.identify",
+        { server_id: "srv-rt", mods: [{ file: "m.jar", source: "modrinth", project_id: "p-rt" }] },
+        true,
+      );
+      exercised.add("server.mods.identify");
+      expect(identifyRes.ack?.body.ok).toBe(true);
+
       const removeRes = await send(
         "server.mods.remove",
         { server_id: "srv-rt", file: "m.jar" },

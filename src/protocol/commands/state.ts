@@ -205,6 +205,25 @@ export const serverModsReplaceBodySchema = z
   })
   .strict();
 
+export const serverModsIdentifyBodySchema = z
+  .object({
+    server_id: serverIdSchema,
+    mods: z
+      .array(
+        z
+          .object({
+            file: modFileNameSchema,
+            source: z.enum(["modrinth", "curseforge", "tegra"]),
+            project_id: z.string().min(1).max(128),
+            version_id: z.string().min(1).max(128).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(4000),
+  })
+  .strict();
+
 export const serverOriginPlanBodySchema = z
   .object({
     server_id: serverIdSchema,
@@ -292,6 +311,7 @@ export type ServerModsInstallBody = z.infer<typeof serverModsInstallBodySchema>;
 export type ServerModsRemoveBody = z.infer<typeof serverModsRemoveBodySchema>;
 export type ServerModsToggleBody = z.infer<typeof serverModsToggleBodySchema>;
 export type ServerModsReplaceBody = z.infer<typeof serverModsReplaceBodySchema>;
+export type ServerModsIdentifyBody = z.infer<typeof serverModsIdentifyBodySchema>;
 export type ServerOriginPlanBody = z.infer<typeof serverOriginPlanBodySchema>;
 export type ServerOriginApplyBody = z.infer<typeof serverOriginApplyBodySchema>;
 export type ServerOriginUnlinkBody = z.infer<typeof serverOriginUnlinkBodySchema>;
@@ -330,6 +350,13 @@ export const serverModsReplaceCommand = defineCommand({
   level: "session",
   minRole: "editor",
   body: serverModsReplaceBodySchema,
+});
+
+export const serverModsIdentifyCommand = defineCommand({
+  type: "server.mods.identify",
+  level: "session",
+  minRole: "editor",
+  body: serverModsIdentifyBodySchema,
 });
 
 export const serverOriginPlanCommand = defineCommand({
@@ -373,6 +400,7 @@ export const STATE_COMMANDS = [
   serverModsRemoveCommand,
   serverModsToggleCommand,
   serverModsReplaceCommand,
+  serverModsIdentifyCommand,
   serverOriginPlanCommand,
   serverOriginApplyCommand,
   serverOriginUnlinkCommand,
