@@ -5,15 +5,11 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Logger } from "../agent/logger";
-import {
-  listZipEntryNames,
-  readZipEntryFromBuffer,
-  resolveConfinedPath,
-  writeConfinedFileAtomic,
-} from "../files";
+import { resolveConfinedPath, writeConfinedFileAtomic } from "../files";
 import type { ServerModEntry } from "../protocol";
 import type { PermissionContext } from "../server/permissions";
 import type { ServerMetadata } from "../server/registry";
+import { openJar } from "./jar-reader";
 
 /** The Tegra mods manifest of a server, kept next to the other Tegra files. */
 export const MODS_MANIFEST_PATH = ".tegra/mods-manifest.json";
@@ -141,7 +137,8 @@ export function parseModsToml(text: string): Record<string, string> {
       continue;
     }
     if (line.startsWith("[")) {
-      if (line === "[[mods]]" && !seenMod) {
+      const header = line.replace(/\s*#.*$/, "").replace(/\s+/g, "");
+      if (header === "[[mods]]" && !seenMod) {
         section = "mod";
         seenMod = true;
       } else {
@@ -199,22 +196,11 @@ function manifestVersion(bytes: Uint8Array | null): string | undefined {
 
 /** Name, version and authors a mod declares inside its jar, for every loader Tegra supports. */
 export function readJarMetadata(buffer: Uint8Array): JarMetadata {
-  let names: Set<string>;
-  try {
-    names = new Set(listZipEntryNames(buffer));
-  } catch {
+  const jar = openJar(buffer);
+  if (jar === null) {
     return {};
   }
-  const read = (entryName: string): Uint8Array | null => {
-    if (!names.has(entryName)) {
-      return null;
-    }
-    try {
-      return readZipEntryFromBuffer({ buffer, entryName, maxEntryBytes: 4 * 1024 * 1024 });
-    } catch {
-      return null;
-    }
-  };
+  const read = (entryName: string): Uint8Array | null => jar.read(entryName);
 
   const fabric = parseJson(read("fabric.mod.json")) as Record<string, unknown> | undefined;
   if (fabric && typeof fabric === "object") {

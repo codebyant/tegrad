@@ -112,6 +112,38 @@ describe("jar metadata", () => {
     });
   });
 
+  test("reads a [[mods]] header followed by a comment", () => {
+    const toml = [
+      'modLoader="javafml" #mandatory',
+      "[[mods]] #mandatory",
+      'modId="cleanswing" #mandatory',
+    ];
+    expect(parseModsToml(toml.join("\n")).modId).toBe("cleanswing");
+  });
+
+  test("reads a real jar with directory entries that have a size", () => {
+    const jar = createZipBuffer([
+      { name: "META-INF/", data: new Uint8Array() },
+      {
+        name: "META-INF/neoforge.mods.toml",
+        data: encode(["[[mods]]", 'modId="clumps"', 'version="19.0.0.1"'].join("\n")),
+      },
+    ]);
+    // Same quirk as jars built by Gradle: the directory entry claims two compressed bytes.
+    const view = new DataView(jar.buffer, jar.byteOffset, jar.byteLength);
+    for (let at = jar.byteLength - 22; at >= 0; at--) {
+      if (
+        view.getUint32(at, true) === 0x02014b50 &&
+        view.getUint16(at + 28, true) === 9 &&
+        new TextDecoder().decode(jar.subarray(at + 46, at + 46 + 9)) === "META-INF/"
+      ) {
+        view.setUint32(at + 20, 2, true);
+        break;
+      }
+    }
+    expect(readJarMetadata(jar)).toMatchObject({ mod_id: "clumps", version: "19.0.0.1" });
+  });
+
   test("keeps the first [[mods]] table only", () => {
     expect(parseModsToml('[[mods]]\nmodId="a"\n[[mods]]\nmodId="b"\n').modId).toBe("a");
   });
