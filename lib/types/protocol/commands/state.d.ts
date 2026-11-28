@@ -141,6 +141,41 @@ export declare const serverModsRemoveBodySchema: z.ZodObject<{
     server_id: z.ZodString;
     file: z.ZodString;
 }, z.core.$strict>;
+export declare const serverModsToggleBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+    file: z.ZodString;
+    enabled: z.ZodBoolean;
+}, z.core.$strict>;
+export declare const serverModsReplaceBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+    old_file: z.ZodString;
+    file: z.ZodString;
+    url: z.ZodString;
+    source: z.ZodEnum<{
+        curseforge: "curseforge";
+        local: "local";
+        modrinth: "modrinth";
+        tegra: "tegra";
+    }>;
+    project_id: z.ZodOptional<z.ZodString>;
+    version_id: z.ZodOptional<z.ZodString>;
+    sha1: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
+    sha256: z.ZodOptional<z.ZodString>;
+    sha512: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
+}, z.core.$strict>;
+export declare const serverModsIdentifyBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+    mods: z.ZodArray<z.ZodObject<{
+        file: z.ZodString;
+        source: z.ZodEnum<{
+            curseforge: "curseforge";
+            modrinth: "modrinth";
+            tegra: "tegra";
+        }>;
+        project_id: z.ZodString;
+        version_id: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
 export declare const serverOriginPlanBodySchema: z.ZodObject<{
     server_id: z.ZodString;
     to_version_id: z.ZodString;
@@ -250,6 +285,9 @@ export declare const serverDeployServerpackBodySchema: z.ZodObject<{
 export type ServerModsListBody = z.infer<typeof serverModsListBodySchema>;
 export type ServerModsInstallBody = z.infer<typeof serverModsInstallBodySchema>;
 export type ServerModsRemoveBody = z.infer<typeof serverModsRemoveBodySchema>;
+export type ServerModsToggleBody = z.infer<typeof serverModsToggleBodySchema>;
+export type ServerModsReplaceBody = z.infer<typeof serverModsReplaceBodySchema>;
+export type ServerModsIdentifyBody = z.infer<typeof serverModsIdentifyBodySchema>;
 export type ServerOriginPlanBody = z.infer<typeof serverOriginPlanBodySchema>;
 export type ServerOriginApplyBody = z.infer<typeof serverOriginApplyBodySchema>;
 export type ServerOriginUnlinkBody = z.infer<typeof serverOriginUnlinkBodySchema>;
@@ -271,6 +309,32 @@ export declare const serverModsInstallCommand: import("..").CommandDefinition<"s
 export declare const serverModsRemoveCommand: import("..").CommandDefinition<"server.mods.remove", {
     server_id: string;
     file: string;
+}>;
+export declare const serverModsToggleCommand: import("..").CommandDefinition<"server.mods.toggle", {
+    server_id: string;
+    file: string;
+    enabled: boolean;
+}>;
+export declare const serverModsReplaceCommand: import("..").CommandDefinition<"server.mods.replace", {
+    server_id: string;
+    old_file: string;
+    file: string;
+    url: string;
+    source: "curseforge" | "local" | "modrinth" | "tegra";
+    project_id?: string | undefined;
+    version_id?: string | undefined;
+    sha1?: string | undefined;
+    sha256?: string | undefined;
+    sha512?: string | undefined;
+}>;
+export declare const serverModsIdentifyCommand: import("..").CommandDefinition<"server.mods.identify", {
+    server_id: string;
+    mods: {
+        file: string;
+        source: "curseforge" | "modrinth" | "tegra";
+        project_id: string;
+        version_id?: string | undefined;
+    }[];
 }>;
 export declare const serverOriginPlanCommand: import("..").CommandDefinition<"server.origin.plan", {
     server_id: string;
@@ -355,6 +419,29 @@ export declare const STATE_COMMANDS: readonly [import("..").CommandDefinition<"s
 }>, import("..").CommandDefinition<"server.mods.remove", {
     server_id: string;
     file: string;
+}>, import("..").CommandDefinition<"server.mods.toggle", {
+    server_id: string;
+    file: string;
+    enabled: boolean;
+}>, import("..").CommandDefinition<"server.mods.replace", {
+    server_id: string;
+    old_file: string;
+    file: string;
+    url: string;
+    source: "curseforge" | "local" | "modrinth" | "tegra";
+    project_id?: string | undefined;
+    version_id?: string | undefined;
+    sha1?: string | undefined;
+    sha256?: string | undefined;
+    sha512?: string | undefined;
+}>, import("..").CommandDefinition<"server.mods.identify", {
+    server_id: string;
+    mods: {
+        file: string;
+        source: "curseforge" | "modrinth" | "tegra";
+        project_id: string;
+        version_id?: string | undefined;
+    }[];
 }>, import("..").CommandDefinition<"server.origin.plan", {
     server_id: string;
     to_version_id: string;
