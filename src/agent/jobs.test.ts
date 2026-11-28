@@ -367,12 +367,11 @@ describe("command queue", () => {
     });
   });
 
-  test("executes simultaneous commands strictly serially", async () => {
+  function laneHarness() {
     const agent = generateSigningKeyPair();
     const account = generateSigningKeyPair();
     const agentId = fingerprint(agent.publicKey);
     const now = 1_700_000_000_000;
-
     const trust = createInMemoryTrustContext({
       agentKeyPair: agent,
       trustedAccountKeys: [account.publicKey],
@@ -386,56 +385,89 @@ describe("command queue", () => {
       sendFrame: (frame) => sent.push(frame),
       logger: makeSilentLogger(),
     });
+    let counter = 0;
+    const send = (type: string, body: unknown) =>
+      queue.enqueue(
+        wrapCommand(
+          agentId,
+          createSignedCommand(
+            {
+              type,
+              body,
+              agentPublicKey: agent.publicKey,
+              signer: account,
+              counter: ++counter,
+              now,
+            },
+            registry,
+          ),
+        ),
+      );
+    return { queue, send, sent };
+  }
 
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+  }
+
+  test("runs commands that change the same server one at a time", async () => {
+    const { queue, send } = laneHarness();
     const events: string[] = [];
     let releaseFirst: (() => void) | undefined;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
-
-    queue.registerHandler("server.start", async (opened) => {
-      const body = opened.body as { server_id: string };
-      events.push(`start:${body.server_id}`);
-      if (body.server_id === "first") {
+    let calls = 0;
+    queue.registerHandler("server.start", async () => {
+      const n = ++calls;
+      events.push(`start:${n}`);
+      if (n === 1) {
         await firstGate;
       }
-      events.push(`end:${body.server_id}`);
+      events.push(`end:${n}`);
     });
 
-    const cmd1 = createSignedCommand(
-      {
-        type: "server.start",
-        body: { server_id: "first" },
-        agentPublicKey: agent.publicKey,
-        signer: account,
-        counter: 1,
-        now,
-      },
-      registry,
-    );
-    const cmd2 = createSignedCommand(
-      {
-        type: "server.start",
-        body: { server_id: "second" },
-        agentPublicKey: agent.publicKey,
-        signer: account,
-        counter: 2,
-        now,
-      },
-      registry,
-    );
-
-    const p1 = queue.enqueue(wrapCommand(agentId, cmd1));
-    const p2 = queue.enqueue(wrapCommand(agentId, cmd2));
-
-    // Allow microtasks to run so first command enters handler
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(events).toEqual(["start:first"]);
+    const p1 = send("server.start", { server_id: "aged" });
+    const p2 = send("server.start", { server_id: "aged" });
+    await settle();
+    expect(events).toEqual(["start:1"]);
 
     releaseFirst?.();
     await Promise.all([p1, p2]);
+    expect(events).toEqual(["start:1", "end:1", "start:2", "end:2"]);
+  });
 
-    expect(events).toEqual(["start:first", "end:first", "start:second", "end:second"]);
+  test("a slow command on one server does not hold other servers or reads", async () => {
+    const { queue, send } = laneHarness();
+    const events: string[] = [];
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    queue.registerHandler("server.start", async (opened) => {
+      const id = (opened.body as { server_id: string }).server_id;
+      events.push(`start:${id}`);
+      if (id === "slow") {
+        await gate;
+      }
+      events.push(`end:${id}`);
+    });
+    queue.registerHandler("server.status", (opened) => {
+      events.push(`status:${(opened.body as { server_id: string }).server_id}`);
+    });
+
+    const slow = send("server.start", { server_id: "slow" });
+    const other = send("server.start", { server_id: "other" });
+    const read = send("server.status", { server_id: "slow" });
+    await Promise.all([other, read]);
+    expect(events).toEqual(["start:slow", "start:other", "end:other", "status:slow"]);
+    expect(await queue.drain(0)).toBe(false);
+
+    release?.();
+    await slow;
+    expect(events[events.length - 1]).toBe("end:slow");
+    expect(await queue.drain(1000)).toBe(true);
   });
 });

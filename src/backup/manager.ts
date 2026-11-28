@@ -110,6 +110,8 @@ export interface BackupManagerOptions {
   readonly onUploadProgress?: (event: ServerBackupUploadEvent) => void;
   /** Minimum interval between `uploading` progress events per upload (default 500 ms). */
   readonly uploadProgressThrottleMs?: number;
+  /** Waits before retrying a background upload that failed on the network (one per retry). */
+  readonly uploadRetryDelaysMs?: readonly number[];
   readonly s3MaxBytes?: number;
   readonly maxArchiveFiles?: number;
   readonly maxArchiveBytes?: number;
@@ -160,6 +162,10 @@ interface PendingUploadRecord {
   readonly total_bytes: number;
   error?: string;
 }
+
+/** A flaky connection (slow DNS, dropped packets) should not lose an upload on the first try. */
+const DEFAULT_UPLOAD_RETRY_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000];
+const RETRYABLE_UPLOAD_CODES = new Set(["network_error", "rate_limited"]);
 
 function toStableBackupUploadErrorCode(err: unknown): string {
   if (err instanceof AgentApiError) {
@@ -222,6 +228,7 @@ export function createBackupManager(options: BackupManagerOptions): BackupManage
 
   const uploadProgressThrottleMs =
     options.uploadProgressThrottleMs ?? DEFAULT_UPLOAD_PROGRESS_THROTTLE_MS;
+  const uploadRetryDelaysMs = options.uploadRetryDelaysMs ?? DEFAULT_UPLOAD_RETRY_DELAYS_MS;
   const pendingUploads = new Map<string, PendingUploadRecord>();
   const activeBackgroundUploads = new Set<Promise<void>>();
 
@@ -394,8 +401,8 @@ export function createBackupManager(options: BackupManagerOptions): BackupManage
       let lastEmitAt = now();
       emitUploadProgress(record);
 
-      try {
-        await executeDestinationUpload(dest, buffer, {
+      const upload = () =>
+        executeDestinationUpload(dest, buffer, {
           ...ctxParams,
           onProgress: (sentBytes, totalBytes) => {
             const clamped = Math.max(0, Math.min(Math.trunc(sentBytes), totalBytes));
@@ -407,6 +414,31 @@ export function createBackupManager(options: BackupManagerOptions): BackupManage
             }
           },
         });
+
+      try {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await upload();
+            break;
+          } catch (err) {
+            const code = toStableBackupUploadErrorCode(err);
+            const delay = uploadRetryDelaysMs[attempt];
+            if (!RETRYABLE_UPLOAD_CODES.has(code) || delay === undefined) {
+              throw err;
+            }
+            options.logger?.warn("Background backup upload failed, retrying", {
+              serverId: ctxParams.serverId,
+              backupId: ctxParams.backupId,
+              destination: dest.kind,
+              code,
+              attempt: attempt + 1,
+              retryInMs: delay,
+            });
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            record.sent_bytes = 0;
+            emitUploadProgress(record);
+          }
+        }
         pendingUploads.delete(key);
         record.state = "done";
         record.sent_bytes = record.total_bytes;

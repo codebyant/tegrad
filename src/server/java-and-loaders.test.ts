@@ -573,3 +573,23 @@ describe("installServerLoader", () => {
     });
   });
 });
+
+describe("installerFailureHint", () => {
+  test("keeps the installer's own reason and skips stack frames", async () => {
+    const { installerFailureHint } = await import("./loaders");
+    const hint = installerFailureHint({
+      stdout: [
+        "Downloading library from https://maven.example/x.jar",
+        "java.net.SocketTimeoutException: Connect timed out",
+        "\tat java.base/sun.net.www.http.HttpClient.openServer(Unknown Source)",
+        "Failed to download version manifest, can not find server jar URL.",
+        "There was an error during installation",
+      ].join("\n"),
+      stderr: "",
+    });
+    expect(hint).toBe(
+      ": Failed to download version manifest, can not find server jar URL. | There was an error during installation",
+    );
+    expect(installerFailureHint({ stdout: "", stderr: "" })).toBe("");
+  });
+});

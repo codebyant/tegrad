@@ -440,6 +440,63 @@ describe("Background multi-destination backups and progress events", () => {
     }
   });
 
+  test("retries a background cloud upload that failed on the network", async () => {
+    const root = makeTempDir("tegrad-bkp-retry-");
+    const stateDir = join(root, "state");
+    const serversDir = join(root, "servers");
+    const backupsDir = join(root, "backups");
+    createSampleServer(serversDir, "srv", { "world/level.dat": "retry" });
+
+    const storageServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(req) {
+        await req.arrayBuffer();
+        return new Response(null, { status: 200 });
+      },
+    });
+
+    try {
+      let urlRequests = 0;
+      const events: ServerBackupUploadEvent[] = [];
+      const manager = createBackupManager({
+        stateDir,
+        serversBaseDir: serversDir,
+        localBackupsDir: backupsDir,
+        allowInsecure: true,
+        uploadRetryDelaysMs: [0, 0],
+        cloudUploadUrlProvider: async () => {
+          urlRequests++;
+          if (urlRequests === 1) {
+            throw new AgentApiError("network_error", "API network request failed");
+          }
+          return {
+            id: "cloud-bkp-retry",
+            put_url: `http://127.0.0.1:${storageServer.port}/obj`,
+            headers: {},
+            expires_at: Date.now() + 60_000,
+            max_bytes: 10 * 1024 * 1024,
+          };
+        },
+        cloudUploadConfirmer: async () => undefined,
+        onUploadProgress: (ev) => events.push(ev),
+      });
+      manager.setConfig({
+        server_id: "srv",
+        local: { enabled: true },
+        tegra_cloud: { enabled: true },
+      });
+
+      await manager.createBackup({ server_id: "srv" });
+      await manager.waitForPendingUploads();
+
+      expect(urlRequests).toBe(2);
+      expect(events.at(-1)).toMatchObject({ destination: "tegra_cloud", state: "done" });
+    } finally {
+      void storageServer.stop(true);
+    }
+  });
+
   test("single destination (tegra_cloud only) preserves synchronous result and still runs confirm", async () => {
     const root = makeTempDir("tegrad-bkp-single-");
     const stateDir = join(root, "state");

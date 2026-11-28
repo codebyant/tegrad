@@ -124,8 +124,14 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
 
   const subscribers = new Map<KeyId, Subscriber>();
   let nextEventSeq = 1;
-  let tail: Promise<void> = Promise.resolve();
+  /** Verification runs in arrival order (counters, replay cache); handlers do not wait on it. */
+  let verifyTail: Promise<void> = Promise.resolve();
   let pendingCount = 0;
+  /** Tail of each lane: commands that change the same server (or the agent) run one at a time. */
+  const lanes = new Map<string, Promise<void>>();
+  const inflight = new Set<Promise<void>>();
+  /** Command ids being handled, so a resent frame is not reported as a replay. */
+  const running = new Set<string>();
 
   function recordCompletedAck(id: string, sig: string, ack: TransportAckFrame): void {
     if (completedAcks.has(id)) {
@@ -244,19 +250,42 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
     }
   }
 
-  async function processCommand(frame: TransportCommandFrame): Promise<void> {
-    const commandId = frame.body.header.id;
-    let opened: OpenedCommand;
+  /**
+   * Which lane a command runs in, or null to run it right away. Reads (viewer commands)
+   * never wait, so a long install or loader change on one server does not stop anyone
+   * from listing servers, reading the console or working on another server.
+   */
+  function laneFor(opened: OpenedCommand): string | null {
+    const definition = registry.get(opened.header.type);
+    if (definition === undefined || definition.minRole === "viewer") {
+      return null;
+    }
+    const body = opened.body;
+    const serverId =
+      typeof body === "object" &&
+      body !== null &&
+      "server_id" in body &&
+      typeof (body as { server_id: unknown }).server_id === "string"
+        ? (body as { server_id: string }).server_id
+        : null;
+    return serverId === null ? "agent" : `server:${serverId}`;
+  }
 
+  async function verifyCommand(frame: TransportCommandFrame): Promise<OpenedCommand | null> {
+    const commandId = frame.body.header.id;
     try {
-      opened = await openCommand(frame.body, trust, registry);
+      return await openCommand(frame.body, trust, registry);
     } catch (err) {
       if (err instanceof ProtocolError) {
         if (err.code === "replayed") {
           const cached = completedAcks.get(commandId);
           if (cached !== undefined && cached.sig === frame.body.sig) {
             sendFrame(cached.ack);
-            return;
+            return null;
+          }
+          if (running.has(commandId)) {
+            // Still running: its ack goes out when it finishes.
+            return null;
           }
         }
         logger.warn("Command rejected by protocol verification", {
@@ -264,7 +293,7 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
           code: err.code,
         });
         sendFrame(makeAckError(commandId, err.code));
-        return;
+        return null;
       }
 
       logger.error("Unexpected error while opening command", {
@@ -272,9 +301,11 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
         errName: err instanceof Error ? err.name : "Error",
       });
       sendFrame(makeAckError(commandId, "invalid_format"));
-      return;
+      return null;
     }
+  }
 
+  async function runCommand(frame: TransportCommandFrame, opened: OpenedCommand): Promise<void> {
     const handler = handlers.get(opened.header.type);
     if (!handler) {
       logger.warn("No handler registered for command", {
@@ -449,14 +480,51 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
 
     enqueue(frame: TransportCommandFrame): Promise<void> {
       pendingCount++;
-      const run = tail.then(async () => {
-        try {
-          await processCommand(frame);
-        } finally {
+      const verified = verifyTail.then(() => verifyCommand(frame));
+      verifyTail = verified.then(
+        () => undefined,
+        () => undefined,
+      );
+      const run = verified
+        .then(async (opened) => {
+          if (opened === null) {
+            return;
+          }
+          const id = opened.header.id;
+          running.add(id);
+          const lane = laneFor(opened);
+          try {
+            if (lane === null) {
+              await runCommand(frame, opened);
+              return;
+            }
+            const previous = lanes.get(lane) ?? Promise.resolve();
+            const current = previous.then(() => runCommand(frame, opened));
+            const settled = current.then(
+              () => undefined,
+              () => undefined,
+            );
+            lanes.set(lane, settled);
+            try {
+              await current;
+            } finally {
+              if (lanes.get(lane) === settled) {
+                lanes.delete(lane);
+              }
+            }
+          } finally {
+            running.delete(id);
+          }
+        })
+        .finally(() => {
           pendingCount--;
-        }
-      });
-      tail = run.catch(() => {});
+        });
+      const tracked = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      inflight.add(tracked);
+      void tracked.then(() => inflight.delete(tracked));
       return run;
     },
 
@@ -465,9 +533,14 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
         return true;
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const settleAll = async (): Promise<void> => {
+        while (inflight.size > 0) {
+          await Promise.all([...inflight]);
+        }
+      };
       try {
         return await Promise.race([
-          tail.then(() => true),
+          settleAll().then(() => true),
           new Promise<boolean>((resolve) => {
             timer = setTimeout(() => resolve(false), timeoutMs);
           }),

@@ -510,7 +510,7 @@ async function installForge(options: InstallLoaderOptions): Promise<LoaderInstal
     if (result.timedOut || result.code !== 0) {
       throw new ProtocolError(
         "download_failed",
-        `Forge server installer failed (exit ${result.code})`,
+        `Forge server installer failed (exit ${result.code}${result.timedOut ? ", timed out" : ""})${installerFailureHint(result)}`,
       );
     }
   } finally {
@@ -614,7 +614,7 @@ async function installNeoForge(options: InstallLoaderOptions): Promise<LoaderIns
     if (result.timedOut || result.code !== 0) {
       throw new ProtocolError(
         "download_failed",
-        `NeoForge server installer failed (exit ${result.code})`,
+        `NeoForge server installer failed (exit ${result.code}${result.timedOut ? ", timed out" : ""})${installerFailureHint(result)}`,
       );
     }
   } finally {
@@ -635,6 +635,31 @@ async function installNeoForge(options: InstallLoaderOptions): Promise<LoaderIns
       args_file_relative_path: unixArgsRel,
     },
   };
+}
+
+/**
+ * The installer's own explanation (for example a download that timed out), so the log
+ * says why it failed instead of only the exit code. Stack frames are skipped.
+ */
+export function installerFailureHint(result: {
+  readonly stdout: string;
+  readonly stderr: string;
+}): string {
+  const lines = `${result.stdout}\n${result.stderr}`
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("at "));
+  const reasons = lines.filter((line) => /error|fail|exception|timed out|refused/i.test(line));
+  const picked = (reasons.length > 0 ? reasons : lines).slice(-2).join(" | ");
+  if (picked.length === 0) {
+    return "";
+  }
+  let clean = "";
+  for (const ch of picked) {
+    const code = ch.charCodeAt(0);
+    clean += code < 0x20 || code === 0x7f ? " " : ch;
+  }
+  return `: ${clean.length > 240 ? `${clean.slice(0, 240)}...` : clean}`;
 }
 
 export async function installServerLoader(
