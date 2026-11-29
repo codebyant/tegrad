@@ -6,7 +6,6 @@ import { join } from "node:path";
 import type { CommandQueue } from "../agent/jobs";
 import type { Logger } from "../agent/logger";
 import {
-  DEFAULT_SERVER_PORT,
   ProtocolError,
   roleAtLeast,
   type ServerChangeRuntimeBody,
@@ -58,6 +57,7 @@ import {
   secureDirectory,
   secureTree,
 } from "./permissions";
+import { type ListeningPorts, nextFreeServerPort } from "./ports";
 import {
   getEffectiveLaunchTarget,
   isEulaAccepted,
@@ -112,6 +112,8 @@ export interface ServerManagerOptions {
   /** Group id of the server user's group; resolved from /etc/group when omitted, null to skip. */
   readonly serverGroupId?: number | null;
   readonly backupBeforeChange?: (serverId: string) => Promise<void>;
+  /** Ports already listened on by this machine; tests replace it. */
+  readonly listeningPorts?: ListeningPorts;
 }
 
 export interface ServerManager {
@@ -202,7 +204,13 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     if (!parsedParams.success) {
       throw new ProtocolError("invalid_body", "Invalid server.create parameters");
     }
-    const port = parsedParams.data.port ?? DEFAULT_SERVER_PORT;
+    // Without a port, take the next one no other server uses, so servers can run together.
+    const port =
+      parsedParams.data.port ??
+      nextFreeServerPort(
+        new Set(listServerMetadata(serversDir).map((server) => server.port)),
+        options.listeningPorts,
+      );
     const serverDir = resolveServerDir(serversDir, validId);
 
     if (existsSync(serverDir)) {
@@ -313,6 +321,17 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     const currentStatus = await getUnitStatus(validId, options.runFixedImpl);
     if (isUnitActive(currentStatus)) {
       throw new ProtocolError("server_running", `Server is already running: ${validId}`);
+    }
+
+    // Minecraft cannot bind a port another running server holds; say which one instead of crashing.
+    for (const other of listServerMetadata(serversDir)) {
+      if (other.id === validId || other.port !== meta.port) continue;
+      if (isUnitActive(await getUnitStatus(other.id, options.runFixedImpl))) {
+        throw new ProtocolError(
+          "port_in_use",
+          `Port ${meta.port} is used by the running server ${other.name} (${other.id})`,
+        );
+      }
     }
 
     const runningServersMemoryMb = await computeRunningServersMemoryMb(validId);

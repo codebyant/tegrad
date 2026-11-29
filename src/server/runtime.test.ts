@@ -497,3 +497,51 @@ describe("ServerManager lifecycle and command integration", () => {
     manager.close();
   });
 });
+
+describe("server ports", () => {
+  function managerFor(listening: number[] = []) {
+    const serversDir = makeTempDir("tegrad-rt-ports-");
+    const runDir = makeTempDir("tegrad-rt-ports-run-");
+    preinstallFakeJava(serversDir, 21);
+    const sysd = makeSystemdFake();
+    const manager = createServerManager({
+      serversDir,
+      runDir,
+      platform: "linux",
+      fetchImpl: makeFakeVanillaFetch(),
+      runFixedImpl: sysd.runFixedImpl,
+      readMeminfoImpl: () => ({ memTotalMb: 16384, memAvailableMb: 12000 }),
+      now: () => 1_700_000_000_000,
+      listeningPorts: () => new Set(listening),
+    });
+    return { manager, sysd };
+  }
+
+  const base = {
+    name: "Server",
+    minecraft_version: "1.21.4",
+    loader: "vanilla" as const,
+    memory_mb: 1024,
+    jvm_args: [],
+    eula_accepted: true,
+  };
+
+  test("a new server takes the next port no other server or program uses", async () => {
+    const { manager } = managerFor([25567]);
+    expect((await manager.createServer({ ...base, server_id: "a" })).port).toBe(25565);
+    expect((await manager.createServer({ ...base, server_id: "b" })).port).toBe(25566);
+    expect((await manager.createServer({ ...base, server_id: "c" })).port).toBe(25568);
+    expect((await manager.createServer({ ...base, server_id: "d", port: 30000 })).port).toBe(30000);
+  });
+
+  test("starting a server whose port another running server holds names that server", async () => {
+    const { manager, sysd } = managerFor();
+    await manager.createServer({ ...base, server_id: "a", name: "Aged", port: 25565 });
+    await manager.createServer({ ...base, server_id: "b", port: 25565 });
+    await manager.startServer("a");
+    await expect(manager.startServer("b")).rejects.toMatchObject({ code: "port_in_use" });
+    // Once the first one is off, the second starts.
+    sysd.states.clear();
+    await manager.startServer("b");
+  });
+});

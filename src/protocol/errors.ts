@@ -60,6 +60,7 @@ export type ProtocolErrorCode =
   | "tunnel_failed"
   | "tunnel_not_managed"
   | "tunnel_api_failed"
+  | "port_in_use"
   | "pack_unavailable"
   | "runtime_mismatch"
   | "host_not_allowed"

@@ -83,6 +83,12 @@ export {
   readMeminfo,
 } from "./memory";
 export {
+  type ListeningPorts,
+  nextFreeServerPort,
+  PORT_SEARCH_LIMIT,
+  readListeningTcpPorts,
+} from "./ports";
+export {
   DEFAULT_PERMS_TIMEOUT_MS,
   DEFAULT_PERMS_UNIT_PATHS,
   type MakeServerReadableLike,
