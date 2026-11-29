@@ -168,6 +168,7 @@ describe("server tunnels", () => {
       api: {
         claimSetup: async () => "UserAccepted",
         claimExchange: async () => ({ secret_key: KEY }),
+        agentRunData: async () => ({ agent_id: "92eb9b09-cc13-4023-a4b7-1150ccc467bd" }),
         ...api,
       } as PlayitApi,
       tunnel: manager,
@@ -181,11 +182,11 @@ describe("server tunnels", () => {
 
   test("creates the Minecraft tunnel once and reports its address", async () => {
     const tunnels: PlayitAccountTunnel[] = [];
-    const created: Array<{ name: string; port: number; key: string }> = [];
+    const created: Array<{ name: string; port: number; key: string; agentId: string }> = [];
     const account = await linkedAccount({
       listTunnels: async () => ({ tunnels }),
-      createMinecraftTunnel: async (key, name, port) => {
-        created.push({ key, name, port });
+      createMinecraftTunnel: async (key, agentId, name, port) => {
+        created.push({ key, agentId, name, port });
         tunnels.push(tunnel("t-1", port));
         return { id: "t-1" };
       },
@@ -193,7 +194,15 @@ describe("server tunnels", () => {
 
     expect(await account.getServerTunnel("aged")).toEqual({ managed: true, tunnel: null });
     const result = await account.createServerTunnel("aged");
-    expect(created).toEqual([{ key: KEY, name: "Tegra Aged", port: 25565 }]);
+    expect(created).toEqual([
+      {
+        key: KEY,
+        agentId: "92eb9b09-cc13-4023-a4b7-1150ccc467bd",
+        name: "Tegra Aged",
+        port: 25565,
+      },
+    ]);
+    expect(account.agentIdHint()).toBe("67bd");
     expect(result.tunnel).toMatchObject({
       id: "t-1",
       address: "fun-cat.gl.joinmc.link",
@@ -211,7 +220,7 @@ describe("server tunnels", () => {
     const account = await linkedAccount(
       {
         listTunnels: async () => ({ tunnels }),
-        createMinecraftTunnel: async (_key, _name, at) => {
+        createMinecraftTunnel: async (_key, _agentId, _name, at) => {
           tunnels.push(tunnel("t-1", at));
           return { id: "t-1" };
         },
@@ -229,6 +238,20 @@ describe("server tunnels", () => {
     const fixed = await account.createServerTunnel("aged");
     expect(moved).toEqual([25570]);
     expect(fixed.tunnel?.port_matches).toBe(true);
+  });
+
+  test("adopts a Minecraft tunnel already aimed at the server's port", async () => {
+    let creates = 0;
+    const account = await linkedAccount({
+      listTunnels: async () => ({ tunnels: [tunnel("t-old", 25565)] }),
+      createMinecraftTunnel: async () => {
+        creates++;
+        return { id: "t-new" };
+      },
+    });
+    const result = await account.createServerTunnel("aged");
+    expect(creates).toBe(0);
+    expect(result.tunnel?.id).toBe("t-old");
   });
 
   test("a pasted key leaves tunnels to playit.gg", async () => {

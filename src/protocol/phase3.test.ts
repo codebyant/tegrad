@@ -658,6 +658,7 @@ const MIN_ROLE: Record<string, Role> = {
   "server.list": "viewer",
   "server.console.subscribe": "viewer",
   "server.console.unsubscribe": "viewer",
+  "server.console.history": "viewer",
   "files.list": "viewer",
   "files.stat": "viewer",
   "server.mods.list": "viewer",

@@ -394,6 +394,7 @@ export function registerTunnelHandlers(
     ...manager.status(),
     managed: account?.isManaged() ?? false,
     key_hint: account?.keyHint() ?? null,
+    agent_id_hint: account?.agentIdHint() ?? null,
     claim: account?.claimView() ?? null,
   });
 

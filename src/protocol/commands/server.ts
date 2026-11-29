@@ -87,6 +87,16 @@ export const serverConsoleSubscribeBodySchema = z
   .object({
     server_id: serverIdSchema,
     from_offset: z.number().int().nonnegative().optional(),
+    /** Without from_offset: start this many lines before the end, not at the top of the log. */
+    tail_lines: z.number().int().min(1).max(5000).optional(),
+  })
+  .strict();
+
+export const serverConsoleHistoryBodySchema = z
+  .object({
+    server_id: serverIdSchema,
+    before_offset: z.number().int().nonnegative(),
+    max_lines: z.number().int().min(1).max(1000),
   })
   .strict();
 
@@ -176,6 +186,14 @@ export const serverConsoleSubscribeCommand = defineCommand({
   body: serverConsoleSubscribeBodySchema,
 });
 
+/** Lines that come before an offset, so the console can load older output while scrolling up. */
+export const serverConsoleHistoryCommand = defineCommand({
+  type: "server.console.history",
+  level: "session",
+  minRole: "viewer",
+  body: serverConsoleHistoryBodySchema,
+});
+
 export const serverConsoleUnsubscribeCommand = defineCommand({
   type: "server.console.unsubscribe",
   level: "session",
@@ -194,6 +212,7 @@ export const SERVER_COMMANDS = [
   serverConsoleSendCommand,
   serverConsoleSubscribeCommand,
   serverConsoleUnsubscribeCommand,
+  serverConsoleHistoryCommand,
 ] as const;
 
 export function registerServerCommands(registry: CommandRegistry): CommandRegistry {

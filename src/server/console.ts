@@ -100,9 +100,89 @@ export function sendConsoleLine(options: SendConsoleLineOptions): void {
   writer(fifoPath, `${parsedLine.data}\n`);
 }
 
+const BACK_SCAN_CHUNK = 64 * 1024;
+const BACK_SCAN_LIMIT = 4 * 1024 * 1024;
+const MAX_HISTORY_BYTES = 512 * 1024;
+
+function openLog(logPath: string): number | null {
+  const lstat = lstatSync(logPath, { throwIfNoEntry: false });
+  if (lstat === undefined || lstat.isSymbolicLink() || !lstat.isFile()) return null;
+  try {
+    return openSync(logPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The offset where the last `maxLines` complete lines before `endOffset` begin. Reads the log
+ * backwards in chunks and gives up after a few MiB, so a log of huge lines stays cheap.
+ */
+export function findLinesStart(logPath: string, endOffset: number, maxLines: number): number {
+  const fd = openLog(logPath);
+  if (fd === null) return 0;
+  try {
+    const end = Math.min(endOffset, statSync(logPath).size);
+    // The newline that ends the last line is not a boundary between lines.
+    let pos = end;
+    let found = 0;
+    const buffer = Buffer.allocUnsafe(BACK_SCAN_CHUNK);
+    while (pos > 0 && end - pos < BACK_SCAN_LIMIT) {
+      const size = Math.min(BACK_SCAN_CHUNK, pos);
+      const start = pos - size;
+      const read = readSync(fd, buffer, 0, size, start);
+      for (let i = read - 1; i >= 0; i--) {
+        const at = start + i;
+        if (buffer[i] !== 0x0a || at === end - 1) continue;
+        found++;
+        if (found === maxLines) return at + 1;
+      }
+      pos = start;
+    }
+    return pos;
+  } catch {
+    return 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export interface ConsoleHistory {
+  readonly lines: string[];
+  readonly start_offset: number;
+}
+
+/** Up to `maxLines` lines that come right before `beforeOffset`, for scrolling back. */
+export function readConsoleHistory(
+  logPath: string,
+  beforeOffset: number,
+  maxLines: number,
+): ConsoleHistory {
+  let start = findLinesStart(logPath, beforeOffset, maxLines);
+  const fd = openLog(logPath);
+  if (fd === null) return { lines: [], start_offset: 0 };
+  try {
+    const end = Math.min(beforeOffset, statSync(logPath).size);
+    if (end - start > MAX_HISTORY_BYTES) start = end - MAX_HISTORY_BYTES;
+    if (end <= start) return { lines: [], start_offset: start };
+    const buffer = Buffer.allocUnsafe(end - start);
+    const read = readSync(fd, buffer, 0, end - start, start);
+    const text = buffer.subarray(0, read).toString("utf8");
+    const lines = text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    return { lines: lines.map((line) => line.replace(/\r$/, "")), start_offset: start };
+  } catch {
+    return { lines: [], start_offset: start };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export interface ConsoleLinesEvent {
   readonly server_id: string;
   readonly lines: readonly string[];
+  /** Where these lines start in the log, so a reader can ask for what came before. */
+  readonly from_offset?: number;
   readonly next_offset: number;
   readonly reset?: true;
   readonly truncated?: true;
@@ -136,6 +216,8 @@ export interface ConsoleSubscriptionManager {
   subscribe(params: {
     readonly serverId: string;
     readonly fromOffset?: number;
+    /** Without an offset, start this many lines before the end instead of at the top of the log. */
+    readonly tailLines?: number;
     readonly sendEvent: ConsoleEventEmitter;
   }): void;
   unsubscribe(serverId: string): void;
@@ -267,6 +349,7 @@ export function createConsoleSubscriptionManager(
       return;
     }
 
+    const fromOffset = sub.offset;
     sub.offset += consumedBytes;
     sub.windowLineCount += lines.length;
     sub.pendingReset = false;
@@ -274,6 +357,7 @@ export function createConsoleSubscriptionManager(
     const event: ConsoleLinesEvent = {
       server_id: sub.serverId,
       lines,
+      from_offset: fromOffset,
       next_offset: sub.offset,
       ...(reset ? { reset: true as const } : {}),
       ...(truncated ? { truncated: true as const } : {}),
@@ -306,7 +390,11 @@ export function createConsoleSubscriptionManager(
         serverDir,
         logPath,
         sendEvent: params.sendEvent,
-        offset: params.fromOffset ?? 0,
+        offset:
+          params.fromOffset ??
+          (params.tailLines !== undefined
+            ? findLinesStart(logPath, Number.POSITIVE_INFINITY, params.tailLines)
+            : 0),
         pendingReset: false,
         windowStartMs: now(),
         windowLineCount: 0,

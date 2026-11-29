@@ -23,15 +23,23 @@ import {
 import { changeServerRuntime } from "./change-runtime";
 import {
   type ConsoleEventEmitter,
+  type ConsoleHistory,
   type ConsoleSubscriptionManager,
   type ConsoleTimerProvider,
   createConsoleSubscriptionManager,
   type FifoWriter,
+  readConsoleHistory,
   sendConsoleLine,
 } from "./console";
 import { ensureConsoleLog } from "./console-log";
 import type { FetchLike } from "./download";
-import { assertValidServerId, DEFAULT_RUN_DIR, DEFAULT_SERVERS_DIR, resolveServerDir } from "./id";
+import {
+  assertValidServerId,
+  DEFAULT_RUN_DIR,
+  DEFAULT_SERVERS_DIR,
+  resolveServerDir,
+  resolveServerSubpath,
+} from "./id";
 import { ensureJavaRuntime, getJavaBinPath, type RunFixedLike, selectJavaMajor } from "./java";
 import { installServerLoader } from "./loaders";
 import {
@@ -124,7 +132,9 @@ export interface ServerManager {
     serverId: string,
     fromOffset: number | undefined,
     sendEvent: ConsoleEventEmitter,
+    tailLines?: number,
   ): void;
+  consoleHistory(serverId: string, beforeOffset: number, maxLines: number): ConsoleHistory;
   unsubscribeConsole(serverId: string): void;
   readonly consoleManager: ConsoleSubscriptionManager;
   close(): void;
@@ -475,12 +485,30 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     serverId: string,
     fromOffset: number | undefined,
     sendEvent: ConsoleEventEmitter,
+    tailLines?: number,
   ): void {
     consoleManager.subscribe({
       serverId,
       sendEvent,
       ...(fromOffset !== undefined ? { fromOffset } : {}),
+      ...(tailLines !== undefined ? { tailLines } : {}),
     });
+  }
+
+  function consoleHistory(
+    serverId: string,
+    beforeOffset: number,
+    maxLines: number,
+  ): ConsoleHistory {
+    const serverDir = resolveServerDir(serversDir, assertValidServerId(serverId));
+    if (!existsSync(serverDir)) {
+      throw new ProtocolError("server_not_found", `Server not found: ${serverId}`);
+    }
+    return readConsoleHistory(
+      resolveServerSubpath(serverDir, "logs/console.log"),
+      beforeOffset,
+      maxLines,
+    );
   }
 
   function unsubscribeConsole(serverId: string): void {
@@ -512,6 +540,7 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     updateServerSettings,
     sendConsole,
     subscribeConsole,
+    consoleHistory,
     unsubscribeConsole,
     consoleManager,
     close(): void {
@@ -604,8 +633,21 @@ export function registerServerHandlers(
 
   queue.registerHandler("server.console.subscribe", (opened, ctx) => {
     const body = opened.body as ServerConsoleSubscribeBody;
-    manager.subscribeConsole(body.server_id, body.from_offset, (type, eventBody) => {
-      ctx.sendEvent(type, eventBody);
+    manager.subscribeConsole(
+      body.server_id,
+      body.from_offset,
+      (type, eventBody) => {
+        ctx.sendEvent(type, eventBody);
+      },
+      body.tail_lines,
+    );
+  });
+
+  queue.registerHandler("server.console.history", (opened, ctx) => {
+    const body = opened.body as { server_id: string; before_offset: number; max_lines: number };
+    ctx.sendEvent("server.console.history.result", {
+      server_id: body.server_id,
+      ...manager.consoleHistory(body.server_id, body.before_offset, body.max_lines),
     });
   });
 

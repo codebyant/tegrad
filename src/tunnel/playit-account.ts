@@ -55,6 +55,8 @@ interface AccountFile {
   readonly v: 1;
   readonly agent_type: "self-managed";
   readonly claimed_at: number;
+  /** playit's id for this agent, the one shown on playit.gg. Tunnels are created for it. */
+  readonly agent_id?: string;
   /** server_id → playit tunnel id, so renaming a server never loses its tunnel. */
   readonly tunnels: Record<string, string>;
 }
@@ -157,6 +159,7 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
       if (!active()) return;
       options.tunnel.setKey(secretKey);
       writeAccount({ v: 1, agent_type: "self-managed", claimed_at: now(), tunnels: {} });
+      await learnAgentId(secretKey).catch(() => null);
       setClaim(run, { status: "approved" });
       options.logger?.info("Linked the playit agent through a claim");
       await options.tunnel.apply();
@@ -196,6 +199,15 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
     return { account, key: readPlayitSecretKey(options.stateDir) };
   }
 
+  /** playit's id for the agent, asked once and kept in the account file. */
+  async function learnAgentId(key: string): Promise<string> {
+    const account = readAccount();
+    if (account?.agent_id) return account.agent_id;
+    const { agent_id } = await options.api.agentRunData(key);
+    if (account !== null) writeAccount({ ...account, agent_id });
+    return agent_id;
+  }
+
   function toView(tunnel: PlayitAccountTunnel, serverPort: number): PlayitServerTunnelView {
     const localPort = tunnelLocalPort(tunnel);
     return {
@@ -216,10 +228,21 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
     return tunnels.find((tunnel) => tunnel.id === tunnelId) ?? null;
   }
 
+  /** A Minecraft tunnel of this agent already aimed at the port, made earlier or by hand. */
+  async function findTunnelOnPort(key: string, port: number) {
+    const { tunnels } = await options.api.listTunnels(key);
+    return (
+      tunnels.find(
+        (tunnel) => tunnel.tunnel_type === "minecraft-java" && tunnelLocalPort(tunnel) === port,
+      ) ?? null
+    );
+  }
+
   async function getServerTunnel(serverId: string) {
     const server = options.resolveServer(serverId);
     if (!isManaged()) return { managed: false, tunnel: null };
     const { account, key } = requireManaged();
+    if (!account.agent_id) await learnAgentId(key).catch(() => null);
     const found = await findServerTunnel(key, account, serverId);
     return { managed: true, tunnel: found ? toView(found, server.port) : null };
   }
@@ -233,10 +256,17 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
         await options.api.setTunnelPort(key, existing.id, server.port);
       }
     } else {
+      const adopted = await findTunnelOnPort(key, server.port);
+      if (adopted !== null) {
+        writeAccount({ ...account, tunnels: { ...account.tunnels, [serverId]: adopted.id } });
+        return getServerTunnel(serverId);
+      }
+      const agentId = await learnAgentId(key);
       let created: { id: string };
       try {
         created = await options.api.createMinecraftTunnel(
           key,
+          agentId,
           tunnelName(server.name),
           server.port,
         );
@@ -249,7 +279,8 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
         }
         throw error;
       }
-      writeAccount({ ...account, tunnels: { ...account.tunnels, [serverId]: created.id } });
+      const latest = readAccount() ?? account;
+      writeAccount({ ...latest, tunnels: { ...latest.tunnels, [serverId]: created.id } });
     }
     return getServerTunnel(serverId);
   }
@@ -259,7 +290,14 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
     return readPlayitSecretKey(options.stateDir).slice(-4);
   }
 
+  /** Last characters of playit's agent id, matching what playit.gg shows. */
+  function agentIdHint(): string | null {
+    const id = readAccount()?.agent_id;
+    return id ? id.slice(-4) : null;
+  }
+
   return {
+    agentIdHint,
     beginClaim,
     cancelClaim,
     claimView: () => claim?.view ?? null,

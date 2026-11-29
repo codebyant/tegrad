@@ -217,6 +217,8 @@ export {
   type ServerUpdateSettingsBody,
   serverChangeRuntimeBodySchema,
   serverChangeRuntimeCommand,
+  serverConsoleHistoryBodySchema,
+  serverConsoleHistoryCommand,
   serverConsoleSendBodySchema,
   serverConsoleSendCommand,
   serverConsoleSubscribeBodySchema,

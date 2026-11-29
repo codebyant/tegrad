@@ -112,18 +112,26 @@ export function createPlayitApi(options: PlayitApiOptions = {}) {
     claimExchange: (code: string) => call<{ secret_key: string }>("/claim/exchange", { code }),
     listTunnels: (secretKey: string) =>
       call<{ tunnels: PlayitAccountTunnel[] }>("/v1/tunnels/list", {}, secretKey),
-    createMinecraftTunnel: (secretKey: string, name: string, localPort: number) =>
+    agentRunData: (secretKey: string) =>
+      call<{ agent_id: string; permissions?: { is_self_managed?: boolean } }>(
+        "/v1/agents/rundata",
+        {},
+        secretKey,
+      ),
+    // Same request as playit's own Minecraft plugin (agentkey_schema.ts in
+    // playit-cloud/playit-minecraft-plugin): the shared global endpoint works on free accounts.
+    createMinecraftTunnel: (secretKey: string, agentId: string, name: string, localPort: number) =>
       call<{ id: string }>(
         "/v1/tunnels/create",
         {
-          ports: { type: "tunnel-type", details: "minecraft-java" },
+          name,
+          protocol: { type: "tunnel-type", details: "minecraft-java" },
           origin: {
             type: "agent",
-            data: { agent_id: null, config: { fields: localFields(localPort) } },
+            data: { agent_id: agentId, config: { fields: localFields(localPort) } },
           },
+          endpoint: { type: "region", details: { region: "global", port: null } },
           enabled: true,
-          alloc: null,
-          name,
           firewall_id: null,
         },
         secretKey,
