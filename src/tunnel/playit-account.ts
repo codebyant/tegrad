@@ -221,19 +221,34 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
     };
   }
 
+  /**
+   * The server a tunnel belongs to: the first one that recorded it. A tunnel is never
+   * shared, so a later server pointing at the same id (an older bug) counts as having none.
+   */
+  function ownerOf(account: AccountFile, tunnelId: string): string | undefined {
+    return Object.entries(account.tunnels).find(([, id]) => id === tunnelId)?.[0];
+  }
+
   async function findServerTunnel(key: string, account: AccountFile, serverId: string) {
     const tunnelId = account.tunnels[serverId];
-    if (tunnelId === undefined) return null;
+    if (tunnelId === undefined || ownerOf(account, tunnelId) !== serverId) return null;
     const { tunnels } = await options.api.listTunnels(key);
     return tunnels.find((tunnel) => tunnel.id === tunnelId) ?? null;
   }
 
-  /** A Minecraft tunnel of this agent already aimed at the port, made earlier or by hand. */
-  async function findTunnelOnPort(key: string, port: number) {
+  /**
+   * A Minecraft tunnel of this agent aimed at the port that no other server owns, made
+   * earlier or by hand. Servers often share a port (only one runs at a time), and each
+   * still gets its own tunnel.
+   */
+  async function findTunnelOnPort(key: string, account: AccountFile, port: number) {
     const { tunnels } = await options.api.listTunnels(key);
     return (
       tunnels.find(
-        (tunnel) => tunnel.tunnel_type === "minecraft-java" && tunnelLocalPort(tunnel) === port,
+        (tunnel) =>
+          tunnel.tunnel_type === "minecraft-java" &&
+          tunnelLocalPort(tunnel) === port &&
+          ownerOf(account, tunnel.id) === undefined,
       ) ?? null
     );
   }
@@ -256,7 +271,7 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
         await options.api.setTunnelPort(key, existing.id, server.port);
       }
     } else {
-      const adopted = await findTunnelOnPort(key, server.port);
+      const adopted = await findTunnelOnPort(key, account, server.port);
       if (adopted !== null) {
         writeAccount({ ...account, tunnels: { ...account.tunnels, [serverId]: adopted.id } });
         return getServerTunnel(serverId);

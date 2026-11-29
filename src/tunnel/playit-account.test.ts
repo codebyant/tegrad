@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProtocolError } from "../protocol";
@@ -177,7 +177,7 @@ describe("server tunnels", () => {
     });
     account.beginClaim();
     await until(() => account.claimView()?.status === "approved");
-    return account;
+    return Object.assign(account, { stateDirForTests: dir });
   }
 
   test("creates the Minecraft tunnel once and reports its address", async () => {
@@ -238,6 +238,46 @@ describe("server tunnels", () => {
     const fixed = await account.createServerTunnel("aged");
     expect(moved).toEqual([25570]);
     expect(fixed.tunnel?.port_matches).toBe(true);
+  });
+
+  test("servers sharing a port each get their own tunnel", async () => {
+    const tunnels: PlayitAccountTunnel[] = [];
+    let next = 0;
+    const account = await linkedAccount({
+      listTunnels: async () => ({ tunnels }),
+      createMinecraftTunnel: async (_key, _agentId, _name, port) => {
+        const id = `t-${++next}`;
+        tunnels.push(tunnel(id, port, `${id}.joinmc.link`));
+        return { id };
+      },
+    });
+    const aged = await account.createServerTunnel("aged");
+    const atmons = await account.createServerTunnel("atmons");
+    expect(aged.tunnel?.id).toBe("t-1");
+    expect(atmons.tunnel?.id).toBe("t-2");
+    expect(atmons.tunnel?.address).toBe("t-2.joinmc.link");
+  });
+
+  test("a server recorded with another server's tunnel gets its own", async () => {
+    const tunnels = [tunnel("t-1", 25565)];
+    const account = await linkedAccount({
+      listTunnels: async () => ({ tunnels }),
+      createMinecraftTunnel: async (_key, _agentId, _name, port) => {
+        tunnels.push(tunnel("t-2", port, "t-2.joinmc.link"));
+        return { id: "t-2" };
+      },
+    });
+    await account.createServerTunnel("aged");
+    // The older bug: the second server was recorded with the first server's tunnel.
+    const file = join(account.stateDirForTests, PLAYIT_ACCOUNT_FILENAME);
+    const stored = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(
+      file,
+      JSON.stringify({ ...stored, tunnels: { ...stored.tunnels, atmons: "t-1" } }),
+    );
+    expect((await account.getServerTunnel("atmons")).tunnel).toBeNull();
+    expect((await account.createServerTunnel("atmons")).tunnel?.id).toBe("t-2");
+    expect((await account.getServerTunnel("aged")).tunnel?.id).toBe("t-1");
   });
 
   test("adopts a Minecraft tunnel already aimed at the server's port", async () => {
