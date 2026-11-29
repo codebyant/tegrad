@@ -64,6 +64,12 @@ export declare const serverConsoleSendBodySchema: z.ZodObject<{
 export declare const serverConsoleSubscribeBodySchema: z.ZodObject<{
     server_id: z.ZodString;
     from_offset: z.ZodOptional<z.ZodNumber>;
+    tail_lines: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
+export declare const serverConsoleHistoryBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+    before_offset: z.ZodNumber;
+    max_lines: z.ZodNumber;
 }, z.core.$strict>;
 export declare const serverStatsBodySchema: z.ZodObject<{
     server_id: z.ZodString;
@@ -126,6 +132,13 @@ export declare const serverConsoleSendCommand: import("..").CommandDefinition<"s
 export declare const serverConsoleSubscribeCommand: import("..").CommandDefinition<"server.console.subscribe", {
     server_id: string;
     from_offset?: number | undefined;
+    tail_lines?: number | undefined;
+}>;
+/** Lines that come before an offset, so the console can load older output while scrolling up. */
+export declare const serverConsoleHistoryCommand: import("..").CommandDefinition<"server.console.history", {
+    server_id: string;
+    before_offset: number;
+    max_lines: number;
 }>;
 export declare const serverConsoleUnsubscribeCommand: import("..").CommandDefinition<"server.console.unsubscribe", {
     server_id: string;
@@ -164,7 +177,12 @@ export declare const SERVER_COMMANDS: readonly [import("..").CommandDefinition<"
 }>, import("..").CommandDefinition<"server.console.subscribe", {
     server_id: string;
     from_offset?: number | undefined;
+    tail_lines?: number | undefined;
 }>, import("..").CommandDefinition<"server.console.unsubscribe", {
     server_id: string;
+}>, import("..").CommandDefinition<"server.console.history", {
+    server_id: string;
+    before_offset: number;
+    max_lines: number;
 }>];
 export declare function registerServerCommands(registry: CommandRegistry): CommandRegistry;
