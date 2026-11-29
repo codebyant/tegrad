@@ -12,7 +12,26 @@ export declare const tunnelPlayitSetKeyCommand: import("..").CommandDefinition<"
 export declare const tunnelPlayitStartCommand: import("..").CommandDefinition<"tunnel.playit.start", Record<string, never>>;
 export declare const tunnelPlayitStopCommand: import("..").CommandDefinition<"tunnel.playit.stop", Record<string, never>>;
 export declare const tunnelPlayitStatusCommand: import("..").CommandDefinition<"tunnel.playit.status", Record<string, never>>;
+/** Links the agent to playit.gg through the browser, without copying a key: tegrad gets a self-managed agent. */
+export declare const tunnelPlayitClaimBeginCommand: import("..").CommandDefinition<"tunnel.playit.claim.begin", Record<string, never>>;
+export declare const tunnelPlayitClaimStatusCommand: import("..").CommandDefinition<"tunnel.playit.claim.status", Record<string, never>>;
+export declare const tunnelPlayitClaimCancelCommand: import("..").CommandDefinition<"tunnel.playit.claim.cancel", Record<string, never>>;
+export declare const serverTunnelBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+}, z.core.$strict>;
+/** The server's playit tunnel and its public address, when the agent manages its own tunnels. */
+export declare const serverTunnelGetCommand: import("..").CommandDefinition<"server.tunnel.get", {
+    server_id: string;
+}>;
+/** Creates the server's Minecraft Java tunnel on playit (or points it at the server's current port). */
+export declare const serverTunnelCreateCommand: import("..").CommandDefinition<"server.tunnel.create", {
+    server_id: string;
+}>;
 export declare const TUNNEL_COMMANDS: readonly [import("..").CommandDefinition<"tunnel.playit.set_key", {
     secret_key: string;
-}>, import("..").CommandDefinition<"tunnel.playit.start", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.stop", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.status", Record<string, never>>];
+}>, import("..").CommandDefinition<"tunnel.playit.start", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.stop", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.status", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.claim.begin", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.claim.status", Record<string, never>>, import("..").CommandDefinition<"tunnel.playit.claim.cancel", Record<string, never>>, import("..").CommandDefinition<"server.tunnel.get", {
+    server_id: string;
+}>, import("..").CommandDefinition<"server.tunnel.create", {
+    server_id: string;
+}>];
 export declare function registerTunnelCommands(registry: CommandRegistry): CommandRegistry;
