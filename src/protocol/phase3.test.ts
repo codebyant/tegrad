@@ -665,6 +665,8 @@ const MIN_ROLE: Record<string, Role> = {
   "server.backup.config.get": "viewer",
   "server.world.import": "editor",
   "tunnel.playit.status": "viewer",
+  "server.tunnel.get": "viewer",
+  "server.tunnel.create": "admin",
   "server.start": "operator",
   "server.stop": "operator",
   "server.restart": "operator",

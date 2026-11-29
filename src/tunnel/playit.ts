@@ -13,6 +13,7 @@ import {
   type TunnelFetchLike,
 } from "./binary";
 import { assertPlayitSecretKey, hasPlayitSecretKey, savePlayitSecretKey } from "./key";
+import type { PlayitAccount } from "./playit-account";
 
 export const DEFAULT_TUNNEL_STOP_TIMEOUT_MS = 5_000;
 
@@ -384,14 +385,26 @@ export function createPlayitTunnelManager(
   };
 }
 
-export function registerTunnelHandlers(queue: CommandQueue, manager: PlayitTunnelManager): void {
+export function registerTunnelHandlers(
+  queue: CommandQueue,
+  manager: PlayitTunnelManager,
+  account?: PlayitAccount,
+): void {
+  const statusView = () => ({
+    ...manager.status(),
+    managed: account?.isManaged() ?? false,
+    key_hint: account?.keyHint() ?? null,
+    claim: account?.claimView() ?? null,
+  });
+
   // Saving a key brings the tunnel up with it (or restarts it on the new key); a start
   // failure does not undo the save, it shows in `last_error`.
   queue.registerHandler("tunnel.playit.set_key", async (opened, ctx) => {
     const body = opened.body as TunnelPlayitSetKeyBody;
     manager.setKey(body.secret_key);
-    const current = await manager.apply();
-    ctx.sendEvent("tunnel.playit.key_updated", current);
+    account?.forgetAccount();
+    await manager.apply();
+    ctx.sendEvent("tunnel.playit.key_updated", statusView());
   });
 
   queue.registerHandler("tunnel.playit.start", async (_opened, ctx) => {
@@ -407,7 +420,39 @@ export function registerTunnelHandlers(queue: CommandQueue, manager: PlayitTunne
   });
 
   queue.registerHandler("tunnel.playit.status", (_opened, ctx) => {
-    const current = manager.status();
-    ctx.sendEvent("tunnel.playit.status.result", current);
+    ctx.sendEvent("tunnel.playit.status.result", statusView());
+  });
+
+  if (account === undefined) return;
+
+  queue.registerHandler("tunnel.playit.claim.begin", (_opened, ctx) => {
+    ctx.sendEvent("tunnel.playit.claim.started", account.beginClaim());
+  });
+
+  queue.registerHandler("tunnel.playit.claim.status", (_opened, ctx) => {
+    ctx.sendEvent("tunnel.playit.claim.status.result", {
+      claim: account.claimView(),
+      status: statusView(),
+    });
+  });
+
+  queue.registerHandler("tunnel.playit.claim.cancel", (_opened, ctx) => {
+    ctx.sendEvent("tunnel.playit.claim.cancelled", { claim: account.cancelClaim() });
+  });
+
+  queue.registerHandler("server.tunnel.get", async (opened, ctx) => {
+    const body = opened.body as { server_id: string };
+    ctx.sendEvent("server.tunnel.result", {
+      server_id: body.server_id,
+      ...(await account.getServerTunnel(body.server_id)),
+    });
+  });
+
+  queue.registerHandler("server.tunnel.create", async (opened, ctx) => {
+    const body = opened.body as { server_id: string };
+    ctx.sendEvent("server.tunnel.created", {
+      server_id: body.server_id,
+      ...(await account.createServerTunnel(body.server_id)),
+    });
   });
 }

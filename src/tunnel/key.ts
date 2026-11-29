@@ -77,3 +77,9 @@ export function hasPlayitSecretKey(stateDir: string): boolean {
     return false;
   }
 }
+
+/** Reads the saved key, after the same checks as {@link assertPlayitSecretKey}. Never log it. */
+export function readPlayitSecretKey(stateDir: string): string {
+  const keyPath = assertPlayitSecretKey(stateDir);
+  return readFileSync(keyPath, "utf8").trim();
+}

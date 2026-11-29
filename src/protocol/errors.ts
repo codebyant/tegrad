@@ -58,6 +58,8 @@ export type ProtocolErrorCode =
   | "tunnel_already_running"
   | "tunnel_not_running"
   | "tunnel_failed"
+  | "tunnel_not_managed"
+  | "tunnel_api_failed"
   | "pack_unavailable"
   | "runtime_mismatch"
   | "host_not_allowed"

@@ -21,6 +21,7 @@ export {
   getPlayitKeyPath,
   hasPlayitSecretKey,
   PLAYIT_KEY_FILENAME,
+  readPlayitSecretKey,
   savePlayitSecretKey,
 } from "./key";
 export {
@@ -36,3 +37,20 @@ export {
   type SpawnedTunnelProcess,
   type TunnelSpawnLike,
 } from "./playit";
+export {
+  createPlayitAccount,
+  PLAYIT_ACCOUNT_FILENAME,
+  type PlayitAccount,
+  type PlayitClaimView,
+  type PlayitServerTunnelView,
+  tunnelName,
+} from "./playit-account";
+export {
+  createPlayitApi,
+  PLAYIT_API_BASE,
+  type PlayitAccountTunnel,
+  type PlayitApi,
+  PlayitApiFail,
+  pickConnectAddress,
+  playitClaimUrl,
+} from "./playit-api";

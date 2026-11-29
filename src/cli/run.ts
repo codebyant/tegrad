@@ -33,6 +33,8 @@ import {
 import {
   createServerManager,
   createServerStatusWatcher,
+  DEFAULT_SERVERS_DIR,
+  readServerMetadata,
   registerServerHandlers,
   type ServerManager,
   type ServerStatusWatcher,
@@ -46,6 +48,8 @@ import {
   type StateManager,
 } from "../state";
 import {
+  createPlayitAccount,
+  createPlayitApi,
   createPlayitTunnelManager,
   type PlayitTunnelManager,
   registerTunnelHandlers,
@@ -298,7 +302,22 @@ export async function createAgentRuntime(
     ...(options.fetch !== undefined ? { fetchImpl: options.fetch } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   });
-  registerTunnelHandlers(queue, tunnelManager);
+  const tunnelServersDir =
+    configuredServersDir && configuredServersDir.length > 0
+      ? configuredServersDir
+      : DEFAULT_SERVERS_DIR;
+  const playitAccount = createPlayitAccount({
+    stateDir: options.stateDir,
+    api: createPlayitApi(options.fetch !== undefined ? { fetchImpl: options.fetch } : {}),
+    tunnel: tunnelManager,
+    resolveServer: (serverId) => {
+      const meta = readServerMetadata(tunnelServersDir, serverId);
+      return { name: meta.name, port: meta.port };
+    },
+    logger,
+    ...(options.now !== undefined ? { now: options.now } : {}),
+  });
+  registerTunnelHandlers(queue, tunnelManager, playitAccount);
 
   const connection = createAgentConnection({
     apiUrl: config.apiUrl,
