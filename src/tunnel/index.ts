@@ -27,6 +27,7 @@ export {
   buildPlayitSpawnSpec,
   createPlayitTunnelManager,
   DEFAULT_TUNNEL_STOP_TIMEOUT_MS,
+  PLAYIT_DISABLED_FILENAME,
   type PlayitSpawnSpec,
   type PlayitTunnelManager,
   type PlayitTunnelManagerOptions,

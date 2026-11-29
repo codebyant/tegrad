@@ -37,6 +37,7 @@ import {
   getPlayitBinaryPath,
   getPlayitKeyPath,
   type PinnedPlayitAsset,
+  PLAYIT_DISABLED_FILENAME,
   PLAYIT_RELEASE_ASSETS,
   PLAYIT_VERSION,
   registerTunnelHandlers,
@@ -413,9 +414,18 @@ describe("Tunnel protocol commands and sensitivity enforcement", () => {
       });
     };
 
+    const disabledPath = join(stateDir, PLAYIT_DISABLED_FILENAME);
+
+    // Saving the key brings the tunnel up with it.
     await sendCmd("tunnel.playit.set_key", { secret_key: VALID_HEX_KEY });
-    await sendCmd("tunnel.playit.start", {});
+    expect(manager.status().running).toBe(true);
     await sendCmd("tunnel.playit.status", {});
+    // A stop is remembered, so a restart of tegrad leaves the tunnel down.
+    await sendCmd("tunnel.playit.stop", {});
+    expect(existsSync(disabledPath)).toBe(true);
+    expect((await manager.resume()).running).toBe(false);
+    await sendCmd("tunnel.playit.start", {});
+    expect(existsSync(disabledPath)).toBe(false);
     await sendCmd("tunnel.playit.stop", {});
 
     const events = frames
@@ -424,15 +434,17 @@ describe("Tunnel protocol commands and sensitivity enforcement", () => {
 
     expect(events.map((e) => e.header.type)).toEqual([
       "tunnel.playit.key_updated",
-      "tunnel.playit.started",
       "tunnel.playit.status.result",
       "tunnel.playit.stopped",
+      "tunnel.playit.started",
+      "tunnel.playit.stopped",
     ]);
+    expect((events[0]?.body as { running?: boolean } | undefined)?.running).toBe(true);
 
     const acks = frames.filter(
       (f): f is Extract<TransportFrame, { kind: "ack" }> => f.kind === "ack",
     );
-    expect(acks).toHaveLength(4);
+    expect(acks).toHaveLength(5);
     expect(acks.every((a) => a.body.ok)).toBe(true);
   });
 });

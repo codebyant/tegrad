@@ -354,6 +354,7 @@ export async function createAgentRuntime(
       updater.start();
       backupManager.start();
       modpackInstaller.start();
+      void tunnelManager.resume();
     },
 
     shutdown(drainTimeoutMs: number = SHUTDOWN_DRAIN_TIMEOUT_MS): Promise<void> {

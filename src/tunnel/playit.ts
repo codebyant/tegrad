@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandQueue } from "../agent/jobs";
 import type { Logger } from "../agent/logger";
@@ -15,6 +15,9 @@ import {
 import { assertPlayitSecretKey, hasPlayitSecretKey, savePlayitSecretKey } from "./key";
 
 export const DEFAULT_TUNNEL_STOP_TIMEOUT_MS = 5_000;
+
+/** Present while the user has stopped the tunnel, so a restart of tegrad leaves it stopped. */
+export const PLAYIT_DISABLED_FILENAME = "playit.disabled";
 
 export interface PlayitSpawnSpec {
   readonly binaryPath: string;
@@ -66,6 +69,12 @@ export interface PlayitTunnelManager {
   start(): Promise<PlayitTunnelStatus>;
   stop(): Promise<PlayitTunnelStatus>;
   status(): PlayitTunnelStatus;
+  /** Stops a running tunnel, then starts it with the saved key. Failures land in `last_error`. */
+  apply(): Promise<PlayitTunnelStatus>;
+  /** Starts the tunnel at boot when a key is saved and the user has not stopped it. */
+  resume(): Promise<PlayitTunnelStatus>;
+  /** Remembers whether the user wants the tunnel running across restarts of tegrad. */
+  setEnabled(enabled: boolean): void;
   close(): Promise<void>;
 }
 
@@ -320,6 +329,39 @@ export function createPlayitTunnelManager(
     return status();
   }
 
+  const disabledPath = join(options.stateDir, PLAYIT_DISABLED_FILENAME);
+
+  function setEnabled(enabled: boolean): void {
+    if (enabled) {
+      rmSync(disabledPath, { force: true });
+      return;
+    }
+    mkdirSync(options.stateDir, { recursive: true, mode: 0o700 });
+    writeFileSync(disabledPath, "", { mode: 0o600 });
+  }
+
+  async function startCatching(): Promise<PlayitTunnelStatus> {
+    try {
+      return await start();
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+      options.logger?.warn("Could not start the playit tunnel", { error: lastError });
+      return status();
+    }
+  }
+
+  async function apply(): Promise<PlayitTunnelStatus> {
+    setEnabled(true);
+    if (activeProc !== null) await stop();
+    return startCatching();
+  }
+
+  async function resume(): Promise<PlayitTunnelStatus> {
+    if (activeProc !== null || starting) return status();
+    if (!hasPlayitSecretKey(options.stateDir) || existsSync(disabledPath)) return status();
+    return startCatching();
+  }
+
   async function close(): Promise<void> {
     if (activeProc !== null) {
       try {
@@ -335,25 +377,31 @@ export function createPlayitTunnelManager(
     start,
     stop,
     status,
+    apply,
+    resume,
+    setEnabled,
     close,
   };
 }
 
 export function registerTunnelHandlers(queue: CommandQueue, manager: PlayitTunnelManager): void {
-  queue.registerHandler("tunnel.playit.set_key", (opened, ctx) => {
+  // Saving a key brings the tunnel up with it (or restarts it on the new key); a start
+  // failure does not undo the save, it shows in `last_error`.
+  queue.registerHandler("tunnel.playit.set_key", async (opened, ctx) => {
     const body = opened.body as TunnelPlayitSetKeyBody;
     manager.setKey(body.secret_key);
-    ctx.sendEvent("tunnel.playit.key_updated", {
-      configured: true,
-    });
+    const current = await manager.apply();
+    ctx.sendEvent("tunnel.playit.key_updated", current);
   });
 
   queue.registerHandler("tunnel.playit.start", async (_opened, ctx) => {
+    manager.setEnabled(true);
     const current = await manager.start();
     ctx.sendEvent("tunnel.playit.started", current);
   });
 
   queue.registerHandler("tunnel.playit.stop", async (_opened, ctx) => {
+    manager.setEnabled(false);
     const current = await manager.stop();
     ctx.sendEvent("tunnel.playit.stopped", current);
   });
