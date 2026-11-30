@@ -101,6 +101,11 @@ jobs:
           bun build --compile src/index.ts --target=bun-linux-x64 --outfile dist/tegrad-linux-x64
           bun build --compile src/index.ts --target=bun-linux-arm64 --outfile dist/tegrad-linux-arm64
 
+      - name: Pack installer files
+        run: |
+          set -eu
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' -C install -czf dist/tegrad-install.tar.gz install.sh units polkit tmpfiles
+
       - name: Sign checksums and channel manifest
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -121,7 +126,7 @@ jobs:
           CHANNEL: ${{ steps.meta.outputs.channel }}
         run: |
           set -eu
-          ASSETS="dist/tegrad-linux-x64 dist/tegrad-linux-arm64 dist/SHA256SUMS dist/SHA256SUMS.sig dist/${CHANNEL}.json"
+          ASSETS="dist/tegrad-linux-x64 dist/tegrad-linux-arm64 dist/tegrad-install.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig dist/${CHANNEL}.json"
           if [ "$EVENT_NAME" = "release" ]; then
             # shellcheck disable=SC2086
             gh release upload "$TAG" $ASSETS --clobber

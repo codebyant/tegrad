@@ -11,8 +11,7 @@ import { UpdateError } from "./errors";
  */
 export const TEST_RELEASE_PUBLIC_KEY_BASE64URL = "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI";
 
-// TODO(release-key): replace placeholder test public key with production offline Ed25519 release signing public key before first public release.
-export const RELEASE_PUBLIC_KEY_BASE64URL: string = "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI";
+export const RELEASE_PUBLIC_KEY_BASE64URL: string = "fBWbUN-DBI64nMpknJTyQy5dm9kNxqmuHnTCMZm_M9Q";
 
 const releaseKeyEnvSchema = z.object({
   TEGRAD_ALLOW_TEST_RELEASE_KEY: z.string().optional(),
@@ -82,8 +81,18 @@ const ED25519_SPKI_PREFIX = new Uint8Array([
   0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 ]);
 
+let embeddedKeyOverride: string | null = null;
+
+/**
+ * Tests only: makes getReleasePublicKey() return another key, as if the binary embedded it.
+ * Pass null to restore the real embedded key. Not reachable from the environment or config.
+ */
+export function setEmbeddedReleaseKeyForTests(publicKeyBase64Url: string | null): void {
+  embeddedKeyOverride = publicKeyBase64Url;
+}
+
 export function getReleasePublicKey(): PublicKey {
-  const key = fromBase64Url(RELEASE_PUBLIC_KEY_BASE64URL);
+  const key = fromBase64Url(embeddedKeyOverride ?? RELEASE_PUBLIC_KEY_BASE64URL);
   if (key.length !== SIGNING_PUBLIC_KEY_BYTES) {
     throw new UpdateError(
       "bad_manifest_signature",

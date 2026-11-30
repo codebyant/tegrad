@@ -6,8 +6,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getStatePaths } from "../agent";
+import { fromBase64Url } from "../crypto";
 import { renderNetworkDropIn } from "../install/units";
-import { getReleasePublicKey } from "../update";
+import { TEST_RELEASE_PUBLIC_KEY_BASE64URL } from "../update";
 import {
   checkNetworkIsolationStatus,
   DEFAULT_DOCTOR_PATHS,
@@ -267,7 +268,7 @@ describe("tegrad doctor", () => {
 
   test("warns on release_key when binary embeds the public test release key", async () => {
     const { options, getOutput } = makeHealthyLinuxOptions({
-      releasePublicKey: getReleasePublicKey(),
+      releasePublicKey: fromBase64Url(TEST_RELEASE_PUBLIC_KEY_BASE64URL),
     });
     const code = await runDoctor(options);
     expect(code).toBe(0);

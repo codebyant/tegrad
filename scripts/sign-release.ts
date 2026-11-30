@@ -17,6 +17,12 @@ import {
   type UnsignedReleaseManifest,
 } from "../src/update";
 
+/**
+ * Archive of install/ (install.sh, units, polkit, tmpfiles) for the web installer.
+ * Optional: when present in the assets dir, SHA256SUMS lists it so its signature covers it.
+ */
+export const INSTALLER_ARCHIVE_NAME = "tegrad-install.tar.gz";
+
 export interface SignReleaseCliArgs {
   readonly tag: string;
   readonly assetsDir: string;
@@ -138,10 +144,16 @@ export async function runSignRelease(
     computeFileSha256(arm64Path),
   ]);
 
-  const sumsContent = formatSha256Sums([
+  const sumsEntries = [
     { sha256: x64Digest.sha256, filename: x64Name },
     { sha256: arm64Digest.sha256, filename: arm64Name },
-  ]);
+  ];
+  const installerPath = join(args.assetsDir, INSTALLER_ARCHIVE_NAME);
+  if (existsSync(installerPath)) {
+    const installerDigest = await computeFileSha256(installerPath);
+    sumsEntries.push({ sha256: installerDigest.sha256, filename: INSTALLER_ARCHIVE_NAME });
+  }
+  const sumsContent = formatSha256Sums(sumsEntries);
   const sumsSig = signSha256Sums(sumsContent, keyPair.secretKey);
 
   const unsignedManifest: UnsignedReleaseManifest = {

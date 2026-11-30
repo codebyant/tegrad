@@ -9,6 +9,7 @@ import { ready, signingKeyPairFromSeed, toBase64Url } from "../crypto";
 import {
   computeBytesSha256,
   ed25519PublicKeyFromPem,
+  ed25519PublicKeyToPem,
   formatSha256Sums,
   getReleasePublicKey,
   signSha256Sums,
@@ -608,12 +609,13 @@ describe("Security regression checks on install/ assets", () => {
             [
               shPath,
               "-c",
-              'TEGRAD_INSTALL_SOURCE_ONLY=1 . "$1" && verify_sha256sums_signature "$2" "$3" "$4"',
+              'TEGRAD_INSTALL_SOURCE_ONLY=1 . "$1" && verify_sha256sums_signature "$2" "$3" "$4" "$5"',
               "--",
               scriptPath,
               sPath.replace(/\\/g, "/"),
               gPath.replace(/\\/g, "/"),
               tmpDir.replace(/\\/g, "/"),
+              ed25519PublicKeyToPem(keyPair.publicKey),
             ],
             { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
           );

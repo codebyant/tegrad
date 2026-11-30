@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -31,6 +31,7 @@ import {
   type UnsignedReleaseManifest,
   UpdateError,
 } from "./index";
+import { setEmbeddedReleaseKeyForTests, TEST_RELEASE_PUBLIC_KEY_BASE64URL } from "./release-key";
 
 const TEST_RELEASE_SEED = new Uint8Array(32).fill(0x42);
 const ALLOW_TEST_KEY_ENV = { TEGRAD_ALLOW_TEST_RELEASE_KEY: "1" } as const;
@@ -45,6 +46,12 @@ function makeTempDir(): string {
 
 beforeAll(async () => {
   await ready();
+  // These tests sign with the well-known test seed, so act as a build that embeds its public key.
+  setEmbeddedReleaseKeyForTests(TEST_RELEASE_PUBLIC_KEY_BASE64URL);
+});
+
+afterAll(() => {
+  setEmbeddedReleaseKeyForTests(null);
 });
 
 afterEach(() => {

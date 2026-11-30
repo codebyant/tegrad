@@ -40,9 +40,9 @@ The installer is idempotent: re-running it updates the binary, units (`tegrad.se
 2. Re-verifies the Ed25519 manifest signature and SHA-256 hash on the root-owned copy (preventing TOCTOU tampering).
 3. Backs up the existing binary to `/opt/tegrad/bin/tegrad.prev`, swaps the new binary atomically, restarts `tegrad.service`, and automatically rolls back if the service fails to become active.
 
-### Replacing the release signing key (before public release)
+### Rotating the release signing key
 
-Development builds embed a well-known test public key (`TEST_RELEASE_PUBLIC_KEY_BASE64URL`). Auto-update, `verify-update`, and `apply-update` fail closed (`placeholder_release_key`) on test-key builds unless `TEGRAD_ALLOW_TEST_RELEASE_KEY=1` is set in the environment, and the release workflow blocks publishing with the test key.
+Builds embed the production public key. Tests use a well-known test public key (`TEST_RELEASE_PUBLIC_KEY_BASE64URL`). Auto-update, `verify-update`, and `apply-update` fail closed (`placeholder_release_key`) on test-key builds unless `TEGRAD_ALLOW_TEST_RELEASE_KEY=1` is set in the environment, and the release workflow blocks publishing with the test key.
 
 To switch to the production offline Ed25519 release key:
 

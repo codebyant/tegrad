@@ -31,9 +31,8 @@ TMPFILES_FILE="/etc/tmpfiles.d/tegrad.conf"
 DEFAULT_API_URL="https://api.tegramc.com"
 RELEASE_BASE_URL="https://github.com/codebyant/tegrad/releases/download"
 NETWORK_DENY_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 127.0.0.0/8 fc00::/7 fe80::/10 ::1/128"
-# TODO(release-key): replace placeholder test public key with production offline Ed25519 release signing public key before first public release.
 RELEASE_PUBLIC_KEY_PEM='-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAIVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=
+MCowBQYDK2VwAyEAfBWbUN+DBI64nMpknJTyQy5dm9kNxqmuHnTCMZm/M9Q=
 -----END PUBLIC KEY-----'
 
 TMP_DOWNLOAD_DIR=""

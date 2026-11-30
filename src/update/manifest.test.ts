@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
-import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runSignRelease } from "../../scripts/sign-release";
+import { INSTALLER_ARCHIVE_NAME, runSignRelease } from "../../scripts/sign-release";
 import { runCli } from "../cli/main";
 import {
   fromBase64Url,
@@ -32,6 +32,7 @@ import {
   verifyReleaseBinary,
   verifySha256Sums,
 } from "./index";
+import { RELEASE_PUBLIC_KEY_BASE64URL, setEmbeddedReleaseKeyForTests } from "./release-key";
 
 // Deterministic test-only seed matching placeholder RELEASE_PUBLIC_KEY_BASE64URL.
 // Never store production signing keys or seeds in source code.
@@ -48,6 +49,12 @@ function makeTempDir(): string {
 
 beforeAll(async () => {
   await ready();
+  // These tests sign with the well-known test seed, so act as a build that embeds its public key.
+  setEmbeddedReleaseKeyForTests(TEST_RELEASE_PUBLIC_KEY_BASE64URL);
+});
+
+afterAll(() => {
+  setEmbeddedReleaseKeyForTests(null);
 });
 
 afterEach(() => {
@@ -94,6 +101,16 @@ function flipFirstBitBase64Url(b64u: string): string {
 }
 
 describe("release key and PEM encoding", () => {
+  test("the real embedded release key is a production key, not the public test key", () => {
+    setEmbeddedReleaseKeyForTests(null);
+    try {
+      expect(isPlaceholderReleaseKey(RELEASE_PUBLIC_KEY_BASE64URL)).toBe(false);
+      expect(isPlaceholderReleaseKey(getReleasePublicKey())).toBe(false);
+    } finally {
+      setEmbeddedReleaseKeyForTests(TEST_RELEASE_PUBLIC_KEY_BASE64URL);
+    }
+  });
+
   test("placeholder release public key matches test seed and round-trips through Ed25519 SPKI PEM", () => {
     const testKeyPair = signingKeyPairFromSeed(TEST_RELEASE_SEED);
     const otherKeyPair = generateSigningKeyPair();
@@ -300,6 +317,10 @@ describe("Ed25519 release manifest and SHA256SUMS signing/verification", () => {
     const arm64Path = join(dir, "tegrad-linux-arm64");
     writeFileSync(x64Path, x64Bytes);
     writeFileSync(arm64Path, arm64Bytes);
+    writeFileSync(
+      join(dir, INSTALLER_ARCHIVE_NAME),
+      new TextEncoder().encode("fake-installer-archive"),
+    );
 
     const res = await runSignRelease(
       [
@@ -321,6 +342,7 @@ describe("Ed25519 release manifest and SHA256SUMS signing/verification", () => {
     const manifestText = readFileSync(res.manifestPath, "utf8");
     const sumsText = readFileSync(res.sumsPath, "utf8");
     const sigText = readFileSync(res.sigPath, "utf8");
+    expect(sumsText).toContain(`  ${INSTALLER_ARCHIVE_NAME}`);
 
     const v1 = await verifyReleaseBinary({
       binaryPath: x64Path,
