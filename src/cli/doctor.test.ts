@@ -127,14 +127,14 @@ describe("tegrad doctor", () => {
     });
     expect(code).toBe(0);
     expect(output).toContain("Linux");
-    expect(output).not.toContain("FALHA");
+    expect(output).not.toContain("FAIL");
   });
 
   test("returns 0 and prints OK for all checks on a healthy Linux installation", async () => {
     const { options, getOutput } = makeHealthyLinuxOptions();
     const code = await runDoctor(options);
     expect(code).toBe(0);
-    expect(getOutput()).not.toContain("FALHA");
+    expect(getOutput()).not.toContain("FAIL");
     expect(getOutput()).toContain("OK    user:");
     expect(getOutput()).toContain("OK    state_dir:");
     expect(getOutput()).toContain("OK    secret_permissions:");
@@ -157,7 +157,7 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA server_permissions:");
+    expect(getOutput()).toContain("FAIL  server_permissions:");
     expect(getOutput()).toContain("/srv/tegrad-servers/s1/start.sh");
   });
 
@@ -165,14 +165,14 @@ describe("tegrad doctor", () => {
     const { options, getOutput } = makeHealthyLinuxOptions({ serversDir: "/nowhere" });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA server_permissions: /nowhere does not exist");
+    expect(getOutput()).toContain("FAIL  server_permissions: /nowhere does not exist");
   });
 
   test("fails when running as root (euid 0)", async () => {
     const { options, getOutput } = makeHealthyLinuxOptions({ geteuid: () => 0 });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA user: running as root");
+    expect(getOutput()).toContain("FAIL  user: running as root");
   });
 
   test("fails when state directory mode is not 0700", async () => {
@@ -181,7 +181,7 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA state_dir:");
+    expect(getOutput()).toContain("FAIL  state_dir:");
   });
 
   test("fails when a secret file mode is more permissive than 0600", async () => {
@@ -194,7 +194,7 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA secret_permissions:");
+    expect(getOutput()).toContain("FAIL  secret_permissions:");
   });
 
   test("fails when network drop-in is missing required IPAddressDeny ranges", async () => {
@@ -208,7 +208,7 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA network_dropin:");
+    expect(getOutput()).toContain("FAIL  network_dropin:");
   });
 
   test("fails when tegrad-srv is in group tegrad or tegrad is not in tegrad-srv", async () => {
@@ -223,8 +223,8 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA group_isolation:");
-    expect(getOutput()).toContain("FALHA group_membership:");
+    expect(getOutput()).toContain("FAIL  group_isolation:");
+    expect(getOutput()).toContain("FAIL  group_membership:");
   });
 
   test("fails when tegrad.service is inactive", async () => {
@@ -233,7 +233,7 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA systemd_service:");
+    expect(getOutput()).toContain("FAIL  systemd_service:");
   });
 
   test("fails when tegrad-update.path or tegrad-update.service is missing", async () => {
@@ -244,8 +244,8 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA unit_update_path:");
-    expect(getOutput()).toContain("FALHA unit_update_service:");
+    expect(getOutput()).toContain("FAIL  unit_update_path:");
+    expect(getOutput()).toContain("FAIL  unit_update_service:");
   });
 
   test("fails when tegrad-perms@.service is missing or polkit rule does not allow it", async () => {
@@ -262,8 +262,8 @@ describe("tegrad doctor", () => {
     });
     const code = await runDoctor(options);
     expect(code).toBe(1);
-    expect(getOutput()).toContain("FALHA unit_perms_service:");
-    expect(getOutput()).toContain("FALHA polkit_perms_rule:");
+    expect(getOutput()).toContain("FAIL  unit_perms_service:");
+    expect(getOutput()).toContain("FAIL  polkit_perms_rule:");
   });
 
   test("warns on release_key when binary embeds the public test release key", async () => {
@@ -276,10 +276,10 @@ describe("tegrad doctor", () => {
     expect(getOutput()).toContain("auto-update is disabled");
   });
 
-  test("reports network_isolation as FALHA when effective is false, and INCONCLUSIVO when missing, null, invalid, or older than 30 days", async () => {
+  test("reports network_isolation as FAIL when effective is false, and UNKNOWN when missing, null, invalid, or older than 30 days", async () => {
     const statePaths = getStatePaths("/var/lib/tegrad");
 
-    // 1. effective: false -> FALHA + exit 1
+    // 1. effective: false -> FAIL + exit 1
     const failCase = makeHealthyLinuxOptions({
       readText: (p) => {
         if (p === DEFAULT_DOCTOR_PATHS.passwdPath) return VALID_PASSWD;
@@ -293,9 +293,9 @@ describe("tegrad doctor", () => {
       },
     });
     expect(await runDoctor(failCase.options)).toBe(1);
-    expect(failCase.getOutput()).toContain("FALHA network_isolation:");
+    expect(failCase.getOutput()).toContain("FAIL  network_isolation:");
 
-    // 2. effective: null -> INCONCLUSIVO + exit 0
+    // 2. effective: null -> UNKNOWN + exit 0
     const nullCase = makeHealthyLinuxOptions({
       readText: (p) => {
         if (p === DEFAULT_DOCTOR_PATHS.passwdPath) return VALID_PASSWD;
@@ -309,18 +309,18 @@ describe("tegrad doctor", () => {
       },
     });
     expect(await runDoctor(nullCase.options)).toBe(0);
-    expect(nullCase.getOutput()).toContain("INCONCLUSIVO network_isolation:");
+    expect(nullCase.getOutput()).toContain("UNKNOWN network_isolation:");
 
-    // 3. missing file -> INCONCLUSIVO
+    // 3. missing file -> UNKNOWN
     const baseMissing = makeHealthyLinuxOptions();
     const baseExists = baseMissing.options.exists;
     const missingCase = makeHealthyLinuxOptions({
       exists: (p) => p !== statePaths.networkIsolationPath && (baseExists?.(p) ?? false),
     });
     expect(await runDoctor(missingCase.options)).toBe(0);
-    expect(missingCase.getOutput()).toContain("INCONCLUSIVO network_isolation:");
+    expect(missingCase.getOutput()).toContain("UNKNOWN network_isolation:");
 
-    // 4. older than 30 days -> INCONCLUSIVO
+    // 4. older than 30 days -> UNKNOWN
     const staleTimestamp = new Date(
       FIXED_NOW_MS - NETWORK_ISOLATION_MAX_AGE_MS - 1000,
     ).toISOString();
@@ -337,7 +337,7 @@ describe("tegrad doctor", () => {
       },
     });
     expect(await runDoctor(staleCase.options)).toBe(0);
-    expect(staleCase.getOutput()).toContain("INCONCLUSIVO network_isolation:");
+    expect(staleCase.getOutput()).toContain("UNKNOWN network_isolation:");
     expect(staleCase.getOutput()).toContain("30 days");
   });
 
@@ -350,7 +350,7 @@ describe("tegrad doctor", () => {
 
       // Missing
       expect(checkNetworkIsolationStatus(filePath, exists, readText, FIXED_NOW_MS).status).toBe(
-        "INCONCLUSIVO",
+        "UNKNOWN",
       );
 
       // Valid effective: true (ISO string)
@@ -370,13 +370,13 @@ describe("tegrad doctor", () => {
         "utf8",
       );
       expect(checkNetworkIsolationStatus(filePath, exists, readText, FIXED_NOW_MS).status).toBe(
-        "FALHA",
+        "FAIL",
       );
 
       // Corrupt JSON
       writeFileSync(filePath, "{not-valid-json", "utf8");
       expect(checkNetworkIsolationStatus(filePath, exists, readText, FIXED_NOW_MS).status).toBe(
-        "INCONCLUSIVO",
+        "UNKNOWN",
       );
 
       // Unexpected extra field (strict schema)
@@ -386,7 +386,7 @@ describe("tegrad doctor", () => {
         "utf8",
       );
       expect(checkNetworkIsolationStatus(filePath, exists, readText, FIXED_NOW_MS).status).toBe(
-        "INCONCLUSIVO",
+        "UNKNOWN",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

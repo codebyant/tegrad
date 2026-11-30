@@ -724,9 +724,9 @@ describe("Security regression checks on install/ assets", () => {
     expect(script).toContain("run_network_isolation_selftest");
     expect(script).toContain("IPAddressDeny=any");
     expect(script).toContain("DynamicUser=yes");
-    expect(script).toContain("Isolamento de rede verificado.");
+    expect(script).toContain("Network isolation verified.");
     expect(script).toContain("LXC");
-    expect(script).toContain("BPF de cgroup");
+    expect(script).toContain("cgroup BPF support");
   });
 
   const netIsolationTest = shPath !== null ? test : test.skip;
@@ -835,7 +835,7 @@ describe("Security regression checks on install/ assets", () => {
         const blocked = await runSelftest({ requireFlag: 0, systemdRunExit: 1 });
         expect(blocked.code).toBe(0);
         expect(blocked.stderr).toBe("");
-        expect(blocked.stdout).toContain("Isolamento de rede verificado.");
+        expect(blocked.stdout).toContain("Network isolation verified.");
         const blockedJson = JSON.parse(readFileSync(resultFile, "utf8")) as {
           checked_at: string;
           effective: boolean | null;
@@ -853,7 +853,7 @@ describe("Security regression checks on install/ assets", () => {
         const connectedWarn = await runSelftest({ requireFlag: 0, systemdRunExit: 0 });
         expect(connectedWarn.code).toBe(0);
         expect(connectedWarn.stderr).toContain("LXC");
-        expect(connectedWarn.stderr).toContain("BPF de cgroup");
+        expect(connectedWarn.stderr).toContain("cgroup BPF support");
         const connectedJson = JSON.parse(readFileSync(resultFile, "utf8")) as {
           checked_at: string;
           effective: boolean | null;
@@ -874,7 +874,7 @@ describe("Security regression checks on install/ assets", () => {
         // Case 4: Skipped (systemd-run unavailable) -> writes effective: null, exits 0 unless --require-network-isolation
         const skipped = await runSelftest({ requireFlag: 0, hideSystemdRun: true });
         expect(skipped.code).toBe(0);
-        expect(skipped.stdout).toContain("pulando autoteste de isolamento de rede");
+        expect(skipped.stdout).toContain("skipping the network isolation self-test");
         const skippedJson = JSON.parse(readFileSync(resultFile, "utf8")) as {
           checked_at: string;
           effective: boolean | null;

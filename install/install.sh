@@ -903,10 +903,10 @@ run_network_isolation_selftest() {
   _ni_unit="tegrad-netcheck-$$"
 
   if ! command -v systemd-run >/dev/null 2>&1; then
-    log_info "Aviso: systemd-run não encontrado; pulando autoteste de isolamento de rede."
+    log_info "Warning: systemd-run not found; skipping the network isolation self-test."
     write_network_isolation_result "null" "$_ni_result_file"
     if [ "$_ni_require" -eq 1 ]; then
-      die "Isolamento de rede obrigatório (--require-network-isolation), mas systemd-run não está disponível."
+      die "Network isolation is required (--require-network-isolation), but systemd-run is not available."
     fi
     return 0
   fi
@@ -975,10 +975,10 @@ finally:
 
   if [ -z "$_ni_port" ] || [ -z "$_ni_probe_kind" ]; then
     cleanup_network_isolation_selftest "$_ni_pid" "$_ni_port_file" ""
-    log_info "Aviso: nenhuma ferramenta disponível (python3 ou nc) para o listener local; pulando autoteste de isolamento de rede."
+    log_info "Warning: no tool available (python3 or nc) for the local listener; skipping the network isolation self-test."
     write_network_isolation_result "null" "$_ni_result_file"
     if [ "$_ni_require" -eq 1 ]; then
-      die "Isolamento de rede obrigatório (--require-network-isolation), mas não foi possível iniciar o autoteste."
+      die "Network isolation is required (--require-network-isolation), but the self-test could not start."
     fi
     return 0
   fi
@@ -997,31 +997,31 @@ finally:
     cat >&2 <<'EOF'
 
 ===========================================================================
-AVISO: O isolamento de rede dos servidores NÃO está funcionando neste host!
+WARNING: server network isolation is NOT working on this host!
 ===========================================================================
-O autoteste ativo com systemd-run (IPAddressDeny=any) conseguiu conectar em
-127.0.0.1 mesmo com o filtro de IP ativado. Isso acontece normalmente em
-contêineres LXC ou kernels sem suporte a BPF de cgroup (CONFIG_CGROUP_BPF).
+The systemd-run self-test (IPAddressDeny=any) could still connect to
+127.0.0.1 with the IP filter on. This usually happens in LXC containers
+or on kernels without cgroup BPF support (CONFIG_CGROUP_BPF).
 
-Neste ambiente, os servidores Minecraft podem alcançar a rede privada/local
-(LAN) mesmo com IPAddressDeny configurado na unit do systemd.
+Here, Minecraft servers can reach your private/local network (LAN) even
+though IPAddressDeny is set on the systemd unit.
 
-Sugestões:
-  - Execute o tegrad em uma VM ou host Linux com cgroup v2 e BPF de cgroup
-    habilitados; ou
-  - Caso precise usar LXC/contêiner, configure regras de firewall no host
-    para bloquear o acesso dos servidores às faixas privadas/LAN.
+What you can do:
+  - Run tegrad in a VM or on a Linux host with cgroup v2 and cgroup BPF
+    enabled; or
+  - If you need LXC or a container, add firewall rules on the host that
+    block the servers from private/LAN address ranges.
 ===========================================================================
 
 EOF
     if [ "$_ni_require" -eq 1 ]; then
-      die "Isolamento de rede não é efetivo neste host (--require-network-isolation)."
+      die "Network isolation is not effective on this host (--require-network-isolation)."
     fi
     return 0
   fi
 
   write_network_isolation_result "true" "$_ni_result_file"
-  log_info "Isolamento de rede verificado."
+  log_info "Network isolation verified."
   return 0
 }
 
@@ -1295,7 +1295,7 @@ main() {
   log_info "Running active network isolation self-test..."
   run_network_isolation_selftest "$OPT_REQUIRE_NETWORK_ISOLATION" "$TEGRAD_NETWORK_ISOLATION_FILE"
 
-  log_info "Pronto. Agora, para vincular este servidor, rode \`tegrad link\`."
+  log_info "Done. Now run \`tegrad link\` to link this machine to your Tegra account."
 }
 
 if [ "${TEGRAD_INSTALL_SOURCE_ONLY:-0}" != "1" ]; then

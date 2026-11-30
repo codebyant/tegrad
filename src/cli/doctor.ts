@@ -28,7 +28,7 @@ export const networkIsolationRecordSchema = z
 
 export type NetworkIsolationRecord = z.infer<typeof networkIsolationRecordSchema>;
 
-export type DoctorCheckStatus = "OK" | "WARN" | "INCONCLUSIVO" | "FALHA";
+export type DoctorCheckStatus = "OK" | "WARN" | "UNKNOWN" | "FAIL";
 
 export interface DoctorCheckResult {
   readonly name: string;
@@ -220,7 +220,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail: `${filePath} not found (never tested; run install.sh to verify cgroup BPF IPAddressDeny enforcement)`,
     };
   }
@@ -232,7 +232,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail: `${filePath} could not be read or is not valid JSON (re-run install.sh)`,
     };
   }
@@ -242,7 +242,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail: `${filePath} has an unexpected format (re-run install.sh)`,
     };
   }
@@ -252,7 +252,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail: `${filePath} has an invalid checked_at timestamp (re-run install.sh)`,
     };
   }
@@ -261,7 +261,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail:
         "network isolation self-test was skipped during installation (re-run install.sh with python3 or nc available)",
     };
@@ -272,7 +272,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "INCONCLUSIVO",
+      status: "UNKNOWN",
       detail: `last network isolation check is older than 30 days (${new Date(checkedAtMs).toISOString()}); re-run install.sh to refresh`,
     };
   }
@@ -281,7 +281,7 @@ export function checkNetworkIsolationStatus(
     return {
       name: "network_isolation",
       ok: false,
-      status: "FALHA",
+      status: "FAIL",
       detail:
         "systemd IPAddressDeny is NOT effective on this kernel/container (cgroup BPF unavailable, e.g. LXC); servers can reach private networks",
     };
@@ -678,8 +678,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<number> {
 
   let hasFailure = false;
   for (const item of results) {
-    const status: DoctorCheckStatus = item.status ?? (item.ok ? "OK" : "FALHA");
-    if (status === "FALHA") hasFailure = true;
+    const status: DoctorCheckStatus = item.status ?? (item.ok ? "OK" : "FAIL");
+    if (status === "FAIL") hasFailure = true;
     stdout(`${status.padEnd(5)} ${item.name}: ${item.detail}\n`);
   }
 
