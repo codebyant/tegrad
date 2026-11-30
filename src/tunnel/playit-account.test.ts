@@ -294,6 +294,56 @@ describe("server tunnels", () => {
     expect(result.tunnel?.id).toBe("t-old");
   });
 
+  test("replace drops the server's tunnel and makes a fresh one, never adopting", async () => {
+    const tunnels: PlayitAccountTunnel[] = [tunnel("t-stray", 25566)];
+    const deleted: string[] = [];
+    let next = 0;
+    let port = 25565;
+    const account = await linkedAccount(
+      {
+        listTunnels: async () => ({ tunnels }),
+        createMinecraftTunnel: async (_key, _agentId, _name, at) => {
+          const id = `t-${++next}`;
+          tunnels.push(tunnel(id, at, `${id}.joinmc.link`));
+          return { id };
+        },
+        deleteTunnel: async (_key, id) => {
+          deleted.push(id);
+          tunnels.splice(
+            tunnels.findIndex((entry) => entry.id === id),
+            1,
+          );
+          return null;
+        },
+      },
+      () => port,
+    );
+    await account.createServerTunnel("aged");
+    port = 25566;
+    const fresh = await account.createServerTunnel("aged", { replace: true });
+    expect(deleted).toEqual(["t-1"]);
+    expect(fresh.tunnel).toMatchObject({ id: "t-2", local_port: 25566, port_matches: true });
+    expect(tunnels.map((entry) => entry.id)).toEqual(["t-stray", "t-2"]);
+  });
+
+  test("replace goes on when playit already removed the tunnel", async () => {
+    const tunnels: PlayitAccountTunnel[] = [];
+    let next = 0;
+    const account = await linkedAccount({
+      listTunnels: async () => ({ tunnels }),
+      createMinecraftTunnel: async (_key, _agentId, _name, at) => {
+        const id = `t-${++next}`;
+        tunnels.push(tunnel(id, at));
+        return { id };
+      },
+      deleteTunnel: async () => {
+        throw new PlayitApiFail("TunnelNotFound");
+      },
+    });
+    await account.createServerTunnel("aged");
+    expect((await account.createServerTunnel("aged", { replace: true })).tunnel?.id).toBe("t-2");
+  });
+
   test("a pasted key leaves tunnels to playit.gg", async () => {
     const dir = stateDir();
     const { manager } = fakeTunnel(dir);

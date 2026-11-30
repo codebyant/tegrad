@@ -553,7 +553,7 @@ describe("Background server.install_modpack", () => {
       { name: "Pack-Server/config/create.toml", data: new Uint8Array(Buffer.from("a=1")) },
       {
         name: "Pack-Server/start.sh",
-        data: new Uint8Array(Buffer.from("#!/bin/sh" + String.fromCharCode(10) + "echo pack")),
+        data: new Uint8Array(Buffer.from(`#!/bin/sh${String.fromCharCode(10)}echo pack`)),
       },
     ]);
     const resultEvents: ServerInstallModpackResultEvent[] = [];

@@ -19,6 +19,14 @@ export const serverLoaderSchema = z.enum(["vanilla", "fabric", "forge", "neoforg
 export type ServerLoader = z.infer<typeof serverLoaderSchema>;
 
 export const serverPortSchema = z.number().int().min(1024).max(65535);
+
+/**
+ * What a server does when the machine boots: always start, stay off, or come back the way
+ * it was (running if it was running when the machine went down).
+ */
+export const serverStartOnBootSchema = z.enum(["on", "off", "previous"]);
+export type ServerStartOnBoot = z.infer<typeof serverStartOnBootSchema>;
+export const DEFAULT_START_ON_BOOT: ServerStartOnBoot = "previous";
 export const serverMemoryMbSchema = z
   .number()
   .int()
@@ -72,6 +80,7 @@ export const serverUpdateSettingsBodySchema = z
     memory_mb: serverMemoryMbSchema.optional(),
     jvm_args: z.array(z.string()).max(MAX_JVM_ARGS).optional(),
     port: serverPortSchema.optional(),
+    start_on_boot: serverStartOnBootSchema.optional(),
     eula_accepted: z.boolean().optional(),
   })
   .strict();

@@ -262,16 +262,40 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
     return { managed: true, tunnel: found ? toView(found, server.port) : null };
   }
 
-  async function createServerTunnel(serverId: string) {
+  async function createServerTunnel(serverId: string, opts: { replace?: boolean } = {}) {
     const server = options.resolveServer(serverId);
-    const { account, key } = requireManaged();
-    const existing = await findServerTunnel(key, account, serverId);
+    const managed = requireManaged();
+    const { key } = managed;
+    let account = managed.account;
+    let existing = await findServerTunnel(key, account, serverId);
+    if (opts.replace === true) {
+      if (existing !== null) {
+        try {
+          await options.api.deleteTunnel(key, existing.id);
+        } catch (error) {
+          // Already gone on playit.gg is what we wanted anyway.
+          if (!(error instanceof PlayitApiFail && String(error.detail) === "TunnelNotFound")) {
+            throw error instanceof PlayitApiFail
+              ? new ProtocolError(
+                  "tunnel_api_failed",
+                  `playit refused to remove the tunnel: ${String(error.detail)}`,
+                )
+              : error;
+          }
+        }
+      }
+      const { [serverId]: _dropped, ...rest } = account.tunnels;
+      account = { ...account, tunnels: rest };
+      writeAccount(account);
+      existing = null;
+    }
     if (existing !== null) {
       if (tunnelLocalPort(existing) !== server.port) {
         await options.api.setTunnelPort(key, existing.id, server.port);
       }
     } else {
-      const adopted = await findTunnelOnPort(key, account, server.port);
+      const adopted =
+        opts.replace === true ? null : await findTunnelOnPort(key, account, server.port);
       if (adopted !== null) {
         writeAccount({ ...account, tunnels: { ...account.tunnels, [serverId]: adopted.id } });
         return getServerTunnel(serverId);

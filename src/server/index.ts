@@ -120,6 +120,13 @@ export {
   type ServerStatusReport,
 } from "./runtime";
 export {
+  applyStartOnBoot,
+  readLinuxBootId,
+  START_ON_BOOT_FILENAME,
+  type StartOnBootOptions,
+  shouldStartOnBoot,
+} from "./start-on-boot";
+export {
   ALLOWED_XX_BOOLEAN_FLAGS,
   ALLOWED_XX_VALUE_KEYS,
   MAX_JVM_ARG_LENGTH,

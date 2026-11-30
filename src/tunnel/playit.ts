@@ -450,10 +450,10 @@ export function registerTunnelHandlers(
   });
 
   queue.registerHandler("server.tunnel.create", async (opened, ctx) => {
-    const body = opened.body as { server_id: string };
+    const body = opened.body as { server_id: string; replace?: boolean };
     ctx.sendEvent("server.tunnel.created", {
       server_id: body.server_id,
-      ...(await account.createServerTunnel(body.server_id)),
+      ...(await account.createServerTunnel(body.server_id, { replace: body.replace === true })),
     });
   });
 }

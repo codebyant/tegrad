@@ -31,6 +31,7 @@ import {
   type TransportFrame,
 } from "../protocol";
 import {
+  applyStartOnBoot,
   createServerManager,
   createServerStatusWatcher,
   DEFAULT_SERVERS_DIR,
@@ -374,6 +375,19 @@ export async function createAgentRuntime(
       backupManager.start();
       modpackInstaller.start();
       void tunnelManager.resume();
+      if (serverManager !== undefined) {
+        const manager = serverManager;
+        void applyStartOnBoot({
+          stateDir: options.stateDir,
+          listServers: () => manager.listServers(),
+          startServer: (serverId) => manager.startServer(serverId),
+          logger,
+        }).catch((error: unknown) => {
+          logger.warn("Starting servers with the machine failed", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
     },
 
     shutdown(drainTimeoutMs: number = SHUTDOWN_DRAIN_TIMEOUT_MS): Promise<void> {

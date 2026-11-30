@@ -15,6 +15,7 @@ import {
   serverOriginSchema,
   serverOriginSyncStateSchema,
   serverPortSchema,
+  serverStartOnBootSchema,
 } from "../protocol";
 import { resolveServerDir, resolveServerSubpath } from "./id";
 import {
@@ -75,6 +76,9 @@ export const serverMetadataSchema = z
     mods: z.array(serverModEntrySchema).max(4000).optional(),
     origin: serverOriginSchema.optional(),
     origin_sync: serverOriginSyncStateSchema.optional(),
+    start_on_boot: serverStartOnBootSchema.optional(),
+    /** Whether the server was left running by the last start or stop, for start_on_boot "previous". */
+    last_running: z.boolean().optional(),
   })
   .strict();
 

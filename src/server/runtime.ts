@@ -347,13 +347,28 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       ...(options.runFixedImpl !== undefined ? { runFixedImpl: options.runFixedImpl } : {}),
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
+    rememberRunning(validId, true);
+  }
+
+  /** Kept for start_on_boot "previous"; a failure here never fails the start or stop itself. */
+  function rememberRunning(serverId: string, running: boolean): void {
+    try {
+      const current = readServerMetadata(serversDir, serverId);
+      if (current.last_running === running) return;
+      writeServerMetadata(serversDir, { ...current, last_running: running }, permissionContext);
+    } catch (error) {
+      options.logger?.warn("Could not record the server's running state", {
+        serverId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async function stopServer(serverId: string): Promise<SystemdUnitStatus> {
     const validId = assertValidServerId(serverId);
     readServerMetadata(serversDir, validId);
 
-    return stopServerUnit(validId, {
+    const status = await stopServerUnit(validId, {
       runDir,
       now,
       ...(options.runFixedImpl !== undefined ? { runFixedImpl: options.runFixedImpl } : {}),
@@ -364,6 +379,8 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       ...(options.stopTimeoutMs !== undefined ? { stopTimeoutMs: options.stopTimeoutMs } : {}),
       ...(options.sleepImpl !== undefined ? { sleepImpl: options.sleepImpl } : {}),
     });
+    rememberRunning(validId, false);
+    return status;
   }
 
   async function restartServer(serverId: string): Promise<void> {
@@ -461,6 +478,9 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       memory_mb: nextMemoryMb,
       jvm_args: nextJvmArgs,
       port: nextPort,
+      ...(parsedParams.data.start_on_boot !== undefined
+        ? { start_on_boot: parsedParams.data.start_on_boot }
+        : {}),
     };
 
     const javaMajor = selectJavaMajor(updated.minecraft_version);

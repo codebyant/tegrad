@@ -136,6 +136,9 @@ export function createPlayitApi(options: PlayitApiOptions = {}) {
         },
         secretKey,
       ),
+    // playit has no /v1 delete; its own clients still call the older path.
+    deleteTunnel: (secretKey: string, tunnelId: string) =>
+      call<null>("/tunnels/delete", { tunnel_id: tunnelId }, secretKey),
     setTunnelPort: (secretKey: string, tunnelId: string, localPort: number) =>
       call<null>(
         "/v1/tunnels/config",

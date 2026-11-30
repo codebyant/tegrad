@@ -19,6 +19,10 @@ export declare const tunnelPlayitClaimCancelCommand: import("..").CommandDefinit
 export declare const serverTunnelBodySchema: z.ZodObject<{
     server_id: z.ZodString;
 }, z.core.$strict>;
+export declare const serverTunnelCreateBodySchema: z.ZodObject<{
+    server_id: z.ZodString;
+    replace: z.ZodOptional<z.ZodBoolean>;
+}, z.core.$strict>;
 /** The server's playit tunnel and its public address, when the agent manages its own tunnels. */
 export declare const serverTunnelGetCommand: import("..").CommandDefinition<"server.tunnel.get", {
     server_id: string;
@@ -26,6 +30,7 @@ export declare const serverTunnelGetCommand: import("..").CommandDefinition<"ser
 /** Creates the server's Minecraft Java tunnel on playit (or points it at the server's current port). */
 export declare const serverTunnelCreateCommand: import("..").CommandDefinition<"server.tunnel.create", {
     server_id: string;
+    replace?: boolean | undefined;
 }>;
 export declare const TUNNEL_COMMANDS: readonly [import("..").CommandDefinition<"tunnel.playit.set_key", {
     secret_key: string;
@@ -33,5 +38,6 @@ export declare const TUNNEL_COMMANDS: readonly [import("..").CommandDefinition<"
     server_id: string;
 }>, import("..").CommandDefinition<"server.tunnel.create", {
     server_id: string;
+    replace?: boolean | undefined;
 }>];
 export declare function registerTunnelCommands(registry: CommandRegistry): CommandRegistry;

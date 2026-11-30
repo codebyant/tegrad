@@ -75,6 +75,14 @@ export const tunnelPlayitClaimCancelCommand = defineCommand({
 
 export const serverTunnelBodySchema = z.object({ server_id: serverIdSchema }).strict();
 
+export const serverTunnelCreateBodySchema = z
+  .object({
+    server_id: serverIdSchema,
+    /** Drop the server's current tunnel and make a fresh one (new address) on its current port. */
+    replace: z.boolean().optional(),
+  })
+  .strict();
+
 /** The server's playit tunnel and its public address, when the agent manages its own tunnels. */
 export const serverTunnelGetCommand = defineCommand({
   type: "server.tunnel.get",
@@ -88,7 +96,7 @@ export const serverTunnelCreateCommand = defineCommand({
   type: "server.tunnel.create",
   level: "session",
   minRole: "admin",
-  body: serverTunnelBodySchema,
+  body: serverTunnelCreateBodySchema,
 });
 
 export const TUNNEL_COMMANDS = [

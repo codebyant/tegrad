@@ -16,6 +16,17 @@ export declare const serverLoaderSchema: z.ZodEnum<{
 }>;
 export type ServerLoader = z.infer<typeof serverLoaderSchema>;
 export declare const serverPortSchema: z.ZodNumber;
+/**
+ * What a server does when the machine boots: always start, stay off, or come back the way
+ * it was (running if it was running when the machine went down).
+ */
+export declare const serverStartOnBootSchema: z.ZodEnum<{
+    off: "off";
+    on: "on";
+    previous: "previous";
+}>;
+export type ServerStartOnBoot = z.infer<typeof serverStartOnBootSchema>;
+export declare const DEFAULT_START_ON_BOOT: ServerStartOnBoot;
 export declare const serverMemoryMbSchema: z.ZodNumber;
 export declare const consoleLineSchema: z.ZodString;
 export declare const minecraftVersionSchema: z.ZodString;
@@ -55,6 +66,11 @@ export declare const serverUpdateSettingsBodySchema: z.ZodObject<{
     memory_mb: z.ZodOptional<z.ZodNumber>;
     jvm_args: z.ZodOptional<z.ZodArray<z.ZodString>>;
     port: z.ZodOptional<z.ZodNumber>;
+    start_on_boot: z.ZodOptional<z.ZodEnum<{
+        off: "off";
+        on: "on";
+        previous: "previous";
+    }>>;
     eula_accepted: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 export declare const serverConsoleSendBodySchema: z.ZodObject<{
@@ -123,6 +139,7 @@ export declare const serverUpdateSettingsCommand: import("..").CommandDefinition
     memory_mb?: number | undefined;
     jvm_args?: string[] | undefined;
     port?: number | undefined;
+    start_on_boot?: "off" | "on" | "previous" | undefined;
     eula_accepted?: boolean | undefined;
 }>;
 export declare const serverConsoleSendCommand: import("..").CommandDefinition<"server.console.send", {
@@ -170,6 +187,7 @@ export declare const SERVER_COMMANDS: readonly [import("..").CommandDefinition<"
     memory_mb?: number | undefined;
     jvm_args?: string[] | undefined;
     port?: number | undefined;
+    start_on_boot?: "off" | "on" | "previous" | undefined;
     eula_accepted?: boolean | undefined;
 }>, import("..").CommandDefinition<"server.console.send", {
     server_id: string;
