@@ -544,4 +544,28 @@ describe("server ports", () => {
     sysd.states.clear();
     await manager.startServer("b");
   });
+
+  test("a stopped server sharing a port moves to one of its own", async () => {
+    const { manager } = managerFor();
+    await manager.createServer({ ...base, server_id: "a", port: 25565 });
+    await manager.createServer({ ...base, server_id: "b", port: 25565 });
+    expect(await manager.ensureUniquePort("b")).toEqual([
+      { server_id: "b", from: 25565, to: 25566 },
+    ]);
+    expect(manager.listServers().find((s) => s.id === "b")?.port).toBe(25566);
+    expect(await manager.ensureUniquePort("b")).toEqual([]);
+  });
+
+  test("a running server keeps its port and the stopped ones sharing it move", async () => {
+    const { manager } = managerFor();
+    await manager.createServer({ ...base, server_id: "a", port: 25565 });
+    await manager.createServer({ ...base, server_id: "b", port: 25565 });
+    await manager.createServer({ ...base, server_id: "c", port: 25565 });
+    await manager.startServer("a");
+    expect(await manager.ensureUniquePort("a")).toEqual([
+      { server_id: "b", from: 25565, to: 25566 },
+      { server_id: "c", from: 25565, to: 25567 },
+    ]);
+    expect(manager.listServers().find((s) => s.id === "a")?.port).toBe(25565);
+  });
 });

@@ -113,6 +113,7 @@ export {
 } from "./registry";
 export {
   createServerManager,
+  type PortMove,
   registerServerHandlers,
   type ServerHandlerHooks,
   type ServerManager,

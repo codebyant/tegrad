@@ -8,7 +8,13 @@ import { join } from "node:path";
 import { ProtocolError } from "../protocol";
 import { savePlayitSecretKey } from "./key";
 import type { PlayitTunnelManager } from "./playit";
-import { createPlayitAccount, PLAYIT_ACCOUNT_FILENAME, tunnelName } from "./playit-account";
+import {
+  createPlayitAccount,
+  PLAYIT_ACCOUNT_FILENAME,
+  type PlayitAccountOptions,
+  type PlayitPortMove,
+  tunnelName,
+} from "./playit-account";
 import {
   type PlayitAccountTunnel,
   type PlayitApi,
@@ -160,7 +166,11 @@ describe("playit claim", () => {
 });
 
 describe("server tunnels", () => {
-  async function linkedAccount(api: Partial<PlayitApi>, getPort: () => number = () => 25565) {
+  async function linkedAccount(
+    api: Partial<PlayitApi>,
+    getPort: () => number = () => 25565,
+    extra: Partial<PlayitAccountOptions> = {},
+  ) {
     const dir = stateDir();
     const { manager } = fakeTunnel(dir);
     const account = createPlayitAccount({
@@ -174,6 +184,7 @@ describe("server tunnels", () => {
       tunnel: manager,
       resolveServer: () => ({ name: "Aged 🌿", port: getPort() }),
       sleep: async () => {},
+      ...extra,
     });
     account.beginClaim();
     await until(() => account.claimView()?.status === "approved");
@@ -256,6 +267,67 @@ describe("server tunnels", () => {
     expect(aged.tunnel?.id).toBe("t-1");
     expect(atmons.tunnel?.id).toBe("t-2");
     expect(atmons.tunnel?.address).toBe("t-2.joinmc.link");
+  });
+
+  test("a shared port moves to one of its own first, and moved servers keep their tunnels", async () => {
+    const tunnels: PlayitAccountTunnel[] = [];
+    const repointed: Array<{ id: string; port: number }> = [];
+    let port = 25565;
+    let next = 0;
+    let moves: PlayitPortMove[] = [];
+    const account = await linkedAccount(
+      {
+        listTunnels: async () => ({ tunnels }),
+        createMinecraftTunnel: async (_key, _agentId, _name, at) => {
+          const id = `t-${++next}`;
+          tunnels.push(tunnel(id, at));
+          return { id };
+        },
+        setTunnelPort: async (_key, id, at) => {
+          repointed.push({ id, port: at });
+          return null;
+        },
+      },
+      () => port,
+      {
+        ensureUniquePort: async () => {
+          const result = moves;
+          for (const move of result) if (move.server_id === "atmons") port = move.to;
+          return result;
+        },
+      },
+    );
+    await account.createServerTunnel("aged");
+
+    // atmons is stopped and shares 25565: it moves, its tunnel is made on the new port.
+    moves = [{ server_id: "atmons", from: 25565, to: 25566 }];
+    const atmons = await account.createServerTunnel("atmons");
+    expect(atmons.port_moves).toEqual(moves);
+    expect(atmons.tunnel?.id).toBe("t-2");
+    expect(atmons.tunnel?.local_port).toBe(25566);
+
+    // A running server keeps its port; the stopped one with a tunnel moves and its tunnel follows.
+    moves = [{ server_id: "aged", from: 25565, to: 25567 }];
+    await account.createServerTunnel("atmons");
+    expect(repointed).toEqual([{ id: "t-1", port: 25567 }]);
+  });
+
+  test("reports why playit holds back the public address", async () => {
+    const stuck: PlayitAccountTunnel = {
+      ...tunnel("t-1", 25565),
+      connect_addresses: [],
+      offline_reasons: ["PublicAllocationPending"],
+      port_allocation_requests: [{ status: "AccountPortLimitReached" }],
+    };
+    const account = await linkedAccount({
+      listTunnels: async () => ({ tunnels: [stuck] }),
+      createMinecraftTunnel: async () => ({ id: "t-1" }),
+    });
+    const result = await account.createServerTunnel("aged");
+    expect(result.tunnel).toMatchObject({
+      address: null,
+      allocation_error: "AccountPortLimitReached",
+    });
   });
 
   test("a server recorded with another server's tunnel gets its own", async () => {

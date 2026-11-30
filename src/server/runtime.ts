@@ -116,6 +116,12 @@ export interface ServerManagerOptions {
   readonly listeningPorts?: ListeningPorts;
 }
 
+export interface PortMove {
+  readonly server_id: string;
+  readonly from: number;
+  readonly to: number;
+}
+
 export interface ServerManager {
   createServer(params: ServerCreateBody): Promise<ServerMetadata>;
   changeServerRuntime(params: ServerChangeRuntimeBody): Promise<ServerMetadata>;
@@ -129,6 +135,12 @@ export interface ServerManager {
   getServerState(serverId: string): Promise<ServerState | null>;
   listServers(): ServerMetadata[];
   updateServerSettings(params: ServerUpdateSettingsBody): ServerMetadata;
+  /**
+   * Gives a server a port no other server of this agent uses. A stopped server moves to the next
+   * free port; a running one keeps its port and the stopped servers sharing it move instead.
+   * Returns the servers whose port changed.
+   */
+  ensureUniquePort(serverId: string): Promise<PortMove[]>;
   sendConsole(serverId: string, line: string): void;
   subscribeConsole(
     serverId: string,
@@ -510,6 +522,41 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     return updated;
   }
 
+  async function ensureUniquePort(serverId: string): Promise<PortMove[]> {
+    const validId = assertValidServerId(serverId);
+    const servers = listServerMetadata(serversDir);
+    const target = servers.find((server) => server.id === validId);
+    if (target === undefined) return [];
+    const sharing = servers.filter(
+      (server) => server.id !== validId && server.port === target.port,
+    );
+    if (sharing.length === 0) return [];
+
+    const taken = new Set(servers.map((server) => server.port));
+    const moveOne = (server: ServerMetadata): PortMove => {
+      const to = nextFreeServerPort(taken, options.listeningPorts);
+      taken.add(to);
+      updateServerSettings({ server_id: server.id, port: to });
+      options.logger?.info("Moved server to a port of its own", {
+        serverId: server.id,
+        from: server.port,
+        to,
+      });
+      return { server_id: server.id, from: server.port, to };
+    };
+
+    if (!isUnitActive(await getUnitStatus(validId, options.runFixedImpl))) {
+      return [moveOne(target)];
+    }
+    // Only one server binds a port at a time, so the others sharing it are stopped.
+    const moves: PortMove[] = [];
+    for (const other of sharing) {
+      if (isUnitActive(await getUnitStatus(other.id, options.runFixedImpl))) continue;
+      moves.push(moveOne(other));
+    }
+    return moves;
+  }
+
   function sendConsole(serverId: string, line: string): void {
     const validId = assertValidServerId(serverId);
     sendConsoleLine({
@@ -577,6 +624,7 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     getServerState,
     listServers,
     updateServerSettings,
+    ensureUniquePort,
     sendConsole,
     subscribeConsole,
     consoleHistory,

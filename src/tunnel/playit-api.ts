@@ -50,6 +50,8 @@ export interface PlayitAccountTunnel {
       }
     | { readonly type: "not-set"; readonly details: unknown };
   readonly connect_addresses: readonly PlayitConnectAddress[];
+  /** Addresses playit is still trying to hand out, with why one is stuck (a plan limit, say). */
+  readonly port_allocation_requests?: readonly { readonly status?: string }[] | null;
 }
 
 export interface PlayitApiOptions {

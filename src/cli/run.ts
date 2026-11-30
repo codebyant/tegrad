@@ -315,6 +315,7 @@ export async function createAgentRuntime(
       const meta = readServerMetadata(tunnelServersDir, serverId);
       return { name: meta.name, port: meta.port };
     },
+    ensureUniquePort: (serverId) => serverManager.ensureUniquePort(serverId),
     logger,
     ...(options.now !== undefined ? { now: options.now } : {}),
   });

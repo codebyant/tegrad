@@ -46,6 +46,11 @@ export interface PlayitServerTunnelView {
   readonly address: string | null;
   readonly enabled: boolean;
   readonly offline_reasons: readonly string[];
+  /**
+   * Why playit has not given the tunnel a public address yet, as playit words it (for example
+   * "AccountPortLimitReached"), or null when nothing is holding it back.
+   */
+  readonly allocation_error: string | null;
   readonly local_port: number | null;
   /** False when the server's port changed after the tunnel was made; creating again fixes it. */
   readonly port_matches: boolean;
@@ -61,11 +66,22 @@ interface AccountFile {
   readonly tunnels: Record<string, string>;
 }
 
+export interface PlayitPortMove {
+  readonly server_id: string;
+  readonly from: number;
+  readonly to: number;
+}
+
 export interface PlayitAccountOptions {
   readonly stateDir: string;
   readonly api: PlayitApi;
   readonly tunnel: PlayitTunnelManager;
   readonly resolveServer: (serverId: string) => { readonly name: string; readonly port: number };
+  /**
+   * Gives the server a port no other server uses before its tunnel is made, so two servers never
+   * end up behind one address. Returns the servers whose port changed.
+   */
+  readonly ensureUniquePort?: (serverId: string) => Promise<readonly PlayitPortMove[]>;
   readonly logger?: Logger;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -216,6 +232,7 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
       address: pickConnectAddress(tunnel.connect_addresses ?? []),
       enabled: tunnel.user_enabled,
       offline_reasons: tunnel.offline_reasons ?? [],
+      allocation_error: allocationError(tunnel),
       local_port: localPort,
       port_matches: localPort === serverPort,
     };
@@ -263,8 +280,9 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
   }
 
   async function createServerTunnel(serverId: string, opts: { replace?: boolean } = {}) {
-    const server = options.resolveServer(serverId);
     const managed = requireManaged();
+    const portMoves = (await options.ensureUniquePort?.(serverId)) ?? [];
+    const server = options.resolveServer(serverId);
     const { key } = managed;
     let account = managed.account;
     let existing = await findServerTunnel(key, account, serverId);
@@ -298,7 +316,8 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
         opts.replace === true ? null : await findTunnelOnPort(key, account, server.port);
       if (adopted !== null) {
         writeAccount({ ...account, tunnels: { ...account.tunnels, [serverId]: adopted.id } });
-        return getServerTunnel(serverId);
+        await followMovedServers(key, serverId, portMoves);
+        return { ...(await getServerTunnel(serverId)), port_moves: portMoves };
       }
       const agentId = await learnAgentId(key);
       let created: { id: string };
@@ -321,7 +340,31 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
       const latest = readAccount() ?? account;
       writeAccount({ ...latest, tunnels: { ...latest.tunnels, [serverId]: created.id } });
     }
-    return getServerTunnel(serverId);
+    await followMovedServers(key, serverId, portMoves);
+    return { ...(await getServerTunnel(serverId)), port_moves: portMoves };
+  }
+
+  /** Other servers that moved to a port of their own keep their tunnels working. */
+  async function followMovedServers(
+    key: string,
+    serverId: string,
+    moves: readonly PlayitPortMove[],
+  ): Promise<void> {
+    const account = readAccount();
+    if (account === null) return;
+    for (const move of moves) {
+      if (move.server_id === serverId) continue;
+      const tunnelId = account.tunnels[move.server_id];
+      if (tunnelId === undefined || ownerOf(account, tunnelId) !== move.server_id) continue;
+      try {
+        await options.api.setTunnelPort(key, tunnelId, move.to);
+      } catch (error) {
+        options.logger?.warn("Could not point a moved server's tunnel at its new port", {
+          serverId: move.server_id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
 
   function keyHint(): string | null {
@@ -351,6 +394,14 @@ export function createPlayitAccount(options: PlayitAccountOptions) {
 export type PlayitAccount = ReturnType<typeof createPlayitAccount>;
 
 /** playit only takes short ASCII names. */
+/** playit's reason for holding back the public address, from the tunnel's pending requests. */
+function allocationError(tunnel: PlayitAccountTunnel): string | null {
+  for (const request of tunnel.port_allocation_requests ?? []) {
+    if (typeof request.status === "string" && request.status !== "Pending") return request.status;
+  }
+  return null;
+}
+
 export function tunnelName(serverName: string): string {
   const ascii = serverName
     .normalize("NFKD")
