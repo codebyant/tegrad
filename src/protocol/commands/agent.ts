@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { type CommandRegistry, defineCommand } from "../registry";
 import { roleGrantSchema } from "../roles";
-import { keyIdSchema } from "../schemas";
+import { keyIdSchema, onBehalfOfSchema } from "../schemas";
 import { serverIdSchema } from "./server";
 
 export const SUBSCRIPTION_TOPICS = ["server.status", "server.backup", "server.modpack"] as const;
@@ -52,6 +52,35 @@ export const agentMembersRevokeBodySchema = z
   .strict();
 export type AgentMembersRevokeBody = z.infer<typeof agentMembersRevokeBodySchema>;
 
+export const auditEntrySchema = z
+  .object({
+    at: z.number().int().nonnegative(),
+    type: z.string().min(1),
+    server_id: serverIdSchema,
+    account: keyIdSchema,
+    ok: z.boolean(),
+    error_code: z.string().min(1).optional(),
+    on_behalf_of: onBehalfOfSchema.optional(),
+  })
+  .strict();
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+
+export const agentAuditListBodySchema = z
+  .object({
+    server_id: serverIdSchema.optional(),
+    before: z.number().int().nonnegative().optional(),
+    limit: z.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+export type AgentAuditListBody = z.infer<typeof agentAuditListBodySchema>;
+
+export const agentAuditListResultSchema = z
+  .object({
+    entries: z.array(auditEntrySchema),
+  })
+  .strict();
+export type AgentAuditListResult = z.infer<typeof agentAuditListResultSchema>;
+
 export const agentSubscribeCommand = defineCommand({
   type: "agent.subscribe",
   level: "session",
@@ -80,11 +109,19 @@ export const agentMembersRevokeCommand = defineCommand({
   body: agentMembersRevokeBodySchema,
 });
 
+export const agentAuditListCommand = defineCommand({
+  type: "agent.audit.list",
+  level: "session",
+  minRole: "admin",
+  body: agentAuditListBodySchema,
+});
+
 export const AGENT_COMMANDS = [
   agentSubscribeCommand,
   agentUnsubscribeCommand,
   agentMembersSetCommand,
   agentMembersRevokeCommand,
+  agentAuditListCommand,
 ] as const;
 
 export function registerAgentCommands(registry: CommandRegistry): CommandRegistry {

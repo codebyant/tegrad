@@ -12,6 +12,7 @@ import {
   createLogger,
   type FetchLike,
   type FileTrustContext,
+  getStatePaths,
   isInsecureAllowed,
   type Logger,
   loadConfig,
@@ -20,6 +21,7 @@ import {
   type TimerProvider,
   type WebSocketFactory,
 } from "../agent";
+import { createFileAuditLog } from "../agent/audit";
 import { createFlapLimiter } from "../agent/flap-limit";
 import { type BackupManager, createBackupManager, registerBackupHandlers } from "../backup";
 import { fingerprint } from "../crypto";
@@ -129,10 +131,12 @@ export async function createAgentRuntime(
   });
 
   let connectionRef: AgentConnection | null = null;
+  const auditLog = createFileAuditLog(getStatePaths(options.stateDir).auditPath);
   const queue = createCommandQueue({
     trust,
     registry,
     logger,
+    audit: auditLog,
     sendFrame: (frame: TransportFrame) => {
       connectionRef?.send(frame);
     },

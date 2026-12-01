@@ -29,6 +29,16 @@ export const sessionCertificateSchema = z.object({
 });
 export type SessionCertificate = z.infer<typeof sessionCertificateSchema>;
 
+export const onBehalfOfSchema = z
+  .object({
+    via: z.literal("discord"),
+    user_id: z.string().regex(/^\d{1,32}$/),
+    display_name: z.string().min(1).max(64),
+    guild_id: z.string().regex(/^\d{1,32}$/),
+  })
+  .strict();
+export type OnBehalfOf = z.infer<typeof onBehalfOfSchema>;
+
 export const commandHeaderSchema = z.object({
   v: z.literal(PROTOCOL_VERSION),
   id: base64UrlSchema,
@@ -39,6 +49,7 @@ export const commandHeaderSchema = z.object({
   expires_at: z.number().int().nonnegative(),
   counter: z.number().int().nonnegative(),
   reply_to: base64UrlSchema.optional(),
+  on_behalf_of: onBehalfOfSchema.optional(),
 });
 export type CommandHeader = z.infer<typeof commandHeaderSchema>;
 

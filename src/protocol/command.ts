@@ -22,6 +22,7 @@ import type { Role } from "./roles";
 import {
   type CommandHeader,
   type KeyId,
+  type OnBehalfOf,
   type SessionCertificate,
   type SignedCommand,
   signedCommandSchema,
@@ -51,6 +52,11 @@ export interface CreateSignedCommandParams {
    * Defaults to the account key. A session signer must use its own key.
    */
   readonly replyTo?: PublicKey;
+  /**
+   * Who the command was issued for, when a bot acts for a person. It is inside
+   * the signed header, so the agent can record it without trusting the server.
+   */
+  readonly onBehalfOf?: OnBehalfOf;
 }
 
 export interface OpenedCommand<TBody = unknown> {
@@ -65,6 +71,8 @@ export interface OpenedCommand<TBody = unknown> {
   readonly sessionNotAfter?: number;
   /** Key from the command's `reply_to`, when present. Replies go here instead of the account key. */
   readonly replyTo?: PublicKey;
+  /** Who the command was issued for, copied from the signed header. */
+  readonly onBehalfOf?: OnBehalfOf;
   /** Role of the signing account on the command's server (`"*"` for agent commands). */
   readonly role: Role;
 }
@@ -98,6 +106,7 @@ export function createSignedCommand(
     expires_at: params.now + ttlMs,
     counter: params.counter,
     ...(params.replyTo !== undefined ? { reply_to: toBase64Url(params.replyTo) } : {}),
+    ...(params.onBehalfOf !== undefined ? { on_behalf_of: params.onBehalfOf } : {}),
   };
 
   const payloadBytes = sealTo(canonicalize(parsedBody.data), params.agentPublicKey);
@@ -303,6 +312,9 @@ export async function openCommand(
       ? new ProtocolError("command_not_granted", "This key may not run this command")
       : new ProtocolError("insufficient_role", "Account role is below the command's minimum");
   }
+  if (header.on_behalf_of !== undefined && !trust.isRestricted(accountId)) {
+    throw new ProtocolError("invalid_format", "on_behalf_of is only accepted from restricted keys");
+  }
 
   return {
     header,
@@ -314,5 +326,6 @@ export async function openCommand(
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(sessionNotAfter !== undefined ? { sessionNotAfter } : {}),
     ...(replyToKey !== undefined ? { replyTo: replyToKey } : {}),
+    ...(header.on_behalf_of !== undefined ? { onBehalfOf: header.on_behalf_of } : {}),
   };
 }

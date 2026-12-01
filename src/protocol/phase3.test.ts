@@ -694,6 +694,7 @@ const MIN_ROLE: Record<string, Role> = {
   "server.delete": "admin",
   "agent.members.set": "admin",
   "agent.members.revoke": "admin",
+  "agent.audit.list": "admin",
   "agent.revocations.set": "admin",
 };
 

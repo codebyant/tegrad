@@ -21,6 +21,7 @@ export interface StatePaths {
   readonly replayPath: string;
   readonly networkIsolationPath: string;
   readonly updateDir: string;
+  readonly auditPath: string;
 }
 
 export function resolveStateDir(
@@ -54,5 +55,6 @@ export function getStatePaths(stateDir: string): StatePaths {
     replayPath: join(stateDir, "replay.json"),
     networkIsolationPath: join(stateDir, "network-isolation.json"),
     updateDir: join(stateDir, "update"),
+    auditPath: join(stateDir, "audit.jsonl"),
   };
 }

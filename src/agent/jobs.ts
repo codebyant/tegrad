@@ -3,6 +3,7 @@
 
 import { fingerprint, type PublicKey } from "../crypto";
 import {
+  type AgentAuditListBody,
   type AgentMembersRevokeBody,
   type AgentMembersSetBody,
   type AgentSubscribeBody,
@@ -23,6 +24,7 @@ import {
   type TrustContext,
   wrapEventBody,
 } from "../protocol";
+import { type AuditLog, isAuditedCommand } from "./audit";
 import { readHostInfo } from "./host-info";
 import type { Logger } from "./logger";
 import { applyMembersRevoke, applyMembersSet } from "./members";
@@ -61,6 +63,8 @@ export interface CommandQueueOptions {
   readonly logger: Logger;
   readonly maxIdempotencyEntries?: number;
   readonly readHostInfo?: () => HostInfoResult;
+  /** Local record of state-changing commands. Absent in code paths that do not need it. */
+  readonly audit?: AuditLog;
 }
 
 export interface PublishScope {
@@ -310,6 +314,41 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
     }
   }
 
+  const audit = options.audit;
+
+  function recordAudit(opened: OpenedCommand, ok: boolean, errorCode?: string): void {
+    if (audit === undefined || !isAuditedCommand(opened.header.type)) {
+      return;
+    }
+    const body = opened.body;
+    const serverId =
+      typeof body === "object" &&
+      body !== null &&
+      "server_id" in body &&
+      typeof (body as { server_id: unknown }).server_id === "string"
+        ? (body as { server_id: string }).server_id
+        : null;
+    if (serverId === null) {
+      return;
+    }
+    try {
+      audit.record({
+        at: trust.now(),
+        type: opened.header.type,
+        server_id: serverId,
+        account: opened.accountId,
+        ok,
+        ...(errorCode !== undefined ? { error_code: errorCode } : {}),
+        ...(opened.onBehalfOf !== undefined ? { on_behalf_of: opened.onBehalfOf } : {}),
+      });
+    } catch (err) {
+      logger.warn("Failed to write audit entry", {
+        type: opened.header.type,
+        errName: err instanceof Error ? err.name : "Error",
+      });
+    }
+  }
+
   async function runCommand(frame: TransportCommandFrame, opened: OpenedCommand): Promise<void> {
     const handler = handlers.get(opened.header.type);
     if (!handler) {
@@ -356,6 +395,7 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
           code: err.code,
           reason: err.message,
         });
+        recordAudit(opened, false, err.code);
         sendFrame(makeAckError(opened.header.id, err.code));
         return;
       }
@@ -366,10 +406,12 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
         errName: err instanceof Error ? err.name : "Error",
         errMessage: sanitizeErrorMessage(err),
       });
+      recordAudit(opened, false, "handler_error");
       sendFrame(makeAckError(opened.header.id, "handler_error"));
       return;
     }
 
+    recordAudit(opened, true);
     const ack = makeAckOk(opened.header.id);
     recordCompletedAck(opened.header.id, frame.body.sig, ack);
     sendFrame(ack);
@@ -478,6 +520,18 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
         account: result.account,
         count: result.count,
       });
+    });
+  }
+
+  if (audit !== undefined) {
+    registerHandler("agent.audit.list", (opened, ctx) => {
+      const body = opened.body as AgentAuditListBody;
+      const entries = audit.list({
+        ...(body.server_id !== undefined ? { server_id: body.server_id } : {}),
+        ...(body.before !== undefined ? { before: body.before } : {}),
+        limit: body.limit,
+      });
+      ctx.sendEvent("agent.audit.list.result", { entries });
     });
   }
 
