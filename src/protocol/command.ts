@@ -18,7 +18,7 @@ import {
 import { assertSupportedVersion, concatBytes, DOMAIN_COMMAND, PROTOCOL_VERSION } from "./domains";
 import { ProtocolError } from "./errors";
 import type { CommandRegistry } from "./registry";
-import { type Role, roleAtLeast } from "./roles";
+import type { Role } from "./roles";
 import {
   type CommandHeader,
   type KeyId,
@@ -295,8 +295,13 @@ export async function openCommand(
       ? (bodyResult.data as { server_id: string }).server_id
       : "*";
   const role = trust.roleFor(accountId, scope);
-  if (role === null || !roleAtLeast(role, definition.minRole)) {
+  if (role === null) {
     throw new ProtocolError("insufficient_role", "Account role is below the command's minimum");
+  }
+  if (!trust.mayRun(accountId, scope, header.type, definition.minRole)) {
+    throw trust.isRestricted(accountId)
+      ? new ProtocolError("command_not_granted", "This key may not run this command")
+      : new ProtocolError("insufficient_role", "Account role is below the command's minimum");
   }
 
   return {

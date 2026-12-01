@@ -796,6 +796,20 @@ export function createFileTrustContext(options: FileTrustContextOptions): FileTr
       return memberTable().roleFor(account, serverId, clock());
     },
 
+    mayRun(account: KeyId, serverId: string, type: string, minRole: Role): boolean {
+      if (ownerKey(account) !== null) {
+        return true;
+      }
+      return memberTable().commandAllowed(account, serverId, type, minRole, clock());
+    },
+
+    isRestricted(account: KeyId): boolean {
+      if (ownerKey(account) !== null) {
+        return false;
+      }
+      return memberTable().isRestricted(account, clock());
+    },
+
     listMembers(): readonly MemberEntry[] {
       return loadMembers(options.stateDir);
     },

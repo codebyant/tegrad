@@ -373,6 +373,7 @@ export {
   type GrantableRole,
   grantableRoleSchema,
   MAX_GRANT_CLOCK_SKEW_MS,
+  MAX_GRANT_COMMANDS,
   MAX_GRANT_SERVERS,
   MAX_MEMBERS,
   type MemberEntry,

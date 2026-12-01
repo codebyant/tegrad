@@ -15,6 +15,10 @@ export interface TrustContext {
    * roles come from accepted role grants.
    */
   roleFor(account: KeyId, serverId: string): Role | null;
+  /** True when `account` may run `type` on `serverId`. Owners may run everything. */
+  mayRun(account: KeyId, serverId: string, type: string, minRole: Role): boolean;
+  /** True when the account holds a grant that lists its commands. */
+  isRestricted(account: KeyId): boolean;
   now(): number;
   claimCommand(signer: KeyId, id: string, counter: number): boolean;
 }
@@ -64,6 +68,20 @@ export function createInMemoryTrustContext(
         return "owner";
       }
       return members.roleFor(account, serverId, clock());
+    },
+
+    mayRun(account: KeyId, serverId: string, type: string, minRole: Role): boolean {
+      if (trusted.has(account)) {
+        return true;
+      }
+      return members.commandAllowed(account, serverId, type, minRole, clock());
+    },
+
+    isRestricted(account: KeyId): boolean {
+      if (trusted.has(account)) {
+        return false;
+      }
+      return members.isRestricted(account, clock());
     },
 
     listMembers(): readonly MemberEntry[] {

@@ -50,6 +50,7 @@ export function maxRole<T extends Role>(a: T | null, b: T | null): T | null {
 
 export const ALL_SERVERS = "*" as const;
 export const MAX_GRANT_SERVERS = 256;
+export const MAX_GRANT_COMMANDS = 32;
 export const MAX_MEMBERS = 64;
 
 const grantServerIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "Invalid server id");
@@ -59,6 +60,10 @@ const grantServersSchema = z.union([
   z.array(grantServerIdSchema).min(1).max(MAX_GRANT_SERVERS),
 ]);
 
+const grantCommandSchema = z.string().regex(/^[a-z][a-z0-9_.]{0,63}$/);
+
+const grantCommandsSchema = z.array(grantCommandSchema).min(1).max(MAX_GRANT_COMMANDS);
+
 export const roleGrantSchema = z
   .object({
     v: z.literal(PROTOCOL_VERSION),
@@ -67,6 +72,7 @@ export const roleGrantSchema = z
     agent: keyIdSchema,
     servers: grantServersSchema,
     role: grantableRoleSchema,
+    commands: grantCommandsSchema.optional(),
     issued_at: z.number().int().nonnegative(),
     expires_at: z.number().int().nonnegative().optional(),
     sig: base64UrlSchema,
@@ -82,6 +88,8 @@ export interface SignRoleGrantParams {
   readonly agent: KeyId;
   readonly servers: readonly string[] | typeof ALL_SERVERS;
   readonly role: GrantableRole;
+  /** Command types this key may run, on top of the role's own permissions. */
+  readonly commands?: readonly string[];
   readonly issuedAt: number;
   readonly expiresAt?: number;
 }
@@ -99,6 +107,9 @@ export function signRoleGrant(params: SignRoleGrantParams): RoleGrant {
   ) {
     throw new RangeError("expiresAt must be a safe integer after issuedAt");
   }
+  if (params.commands !== undefined && new Set(params.commands).size !== params.commands.length) {
+    throw new RangeError("commands must not contain duplicates");
+  }
 
   const unsigned = {
     v: PROTOCOL_VERSION,
@@ -107,6 +118,7 @@ export function signRoleGrant(params: SignRoleGrantParams): RoleGrant {
     agent: params.agent,
     servers: params.servers === ALL_SERVERS ? ALL_SERVERS : [...params.servers],
     role: params.role,
+    ...(params.commands !== undefined ? { commands: [...params.commands] } : {}),
     issued_at: params.issuedAt,
     ...(params.expiresAt !== undefined ? { expires_at: params.expiresAt } : {}),
   };
@@ -155,6 +167,9 @@ export function verifyRoleGrant(
   if (data.servers !== ALL_SERVERS && new Set(data.servers).size !== data.servers.length) {
     throw new ProtocolError("role_grant_invalid", "Role grant lists a server more than once");
   }
+  if (data.commands !== undefined && new Set(data.commands).size !== data.commands.length) {
+    throw new ProtocolError("role_grant_invalid", "Role grant lists a command more than once");
+  }
 
   let accountPublicKey: Uint8Array;
   let signatureBytes: Uint8Array;
@@ -185,14 +200,24 @@ export const memberEntrySchema = z
     granted_by: keyIdSchema,
     role: grantableRoleSchema,
     servers: grantServersSchema,
+    commands: grantCommandsSchema.optional(),
     issued_at: z.number().int().nonnegative(),
     expires_at: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type MemberEntry = z.infer<typeof memberEntrySchema>;
 
-function scopeKey(servers: MemberEntry["servers"]): string {
+function serverScopeKey(servers: MemberEntry["servers"]): string {
   return servers === ALL_SERVERS ? ALL_SERVERS : [...servers].sort().join(",");
+}
+
+function commandScopeKey(commands: MemberEntry["commands"]): string {
+  return commands === undefined ? "" : [...commands].sort().join(",");
+}
+
+/** Entries with the same account, servers and command list replace each other. */
+function scopeKey(entry: MemberEntry): string {
+  return `${serverScopeKey(entry.servers)}|${commandScopeKey(entry.commands)}`;
 }
 
 function isActive(entry: MemberEntry, now: number): boolean {
@@ -258,10 +283,53 @@ export class RoleTable {
     return best;
   }
 
+  /**
+   * Whether `account` may run a command of `type` on `serverId` at `minRole`.
+   * A grant that lists `commands` only allows those types, so the answer is the
+   * intersection of the role's permissions and the grant's command list.
+   */
+  commandAllowed(
+    account: KeyId,
+    serverId: string,
+    type: string,
+    minRole: Role,
+    now: number,
+  ): boolean {
+    for (const entry of this.#entries) {
+      if (entry.account !== account || !isActive(entry, now)) {
+        continue;
+      }
+      if (entry.commands !== undefined && !entry.commands.includes(type)) {
+        continue;
+      }
+      const covers =
+        entry.servers === ALL_SERVERS ||
+        (serverId !== ALL_SERVERS && entry.servers.includes(serverId));
+      if (covers && ROLE_LEVEL[entry.role] >= ROLE_LEVEL[minRole]) {
+        return true;
+      }
+      // Same viewer floor that `roleFor` gives at agent level.
+      if (serverId === ALL_SERVERS && minRole === "viewer") {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** True when any active grant of `account` lists the commands it may run. */
+  isRestricted(account: KeyId, now: number): boolean {
+    for (const entry of this.#entries) {
+      if (entry.account === account && isActive(entry, now) && entry.commands !== undefined) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   set(entry: MemberEntry): void {
-    const key = scopeKey(entry.servers);
+    const key = scopeKey(entry);
     const next = this.#entries.filter(
-      (existing) => !(existing.account === entry.account && scopeKey(existing.servers) === key),
+      (existing) => !(existing.account === entry.account && scopeKey(existing) === key),
     );
     next.push(entry);
     this.#entries = next;

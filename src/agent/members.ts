@@ -99,6 +99,7 @@ export function applyMembersSet(
     granted_by: opened.accountId,
     role: grant.role,
     servers: grant.servers,
+    ...(grant.commands !== undefined ? { commands: grant.commands } : {}),
     issued_at: grant.issued_at,
     ...(grant.expires_at !== undefined ? { expires_at: grant.expires_at } : {}),
   };

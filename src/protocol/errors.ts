@@ -21,6 +21,7 @@ export type ProtocolErrorCode =
   | "account_key_required"
   | "decrypt_failed"
   | "insufficient_role"
+  | "command_not_granted"
   | "too_many_subscribers"
   | "role_grant_invalid"
   | "auth_invalid"

@@ -191,7 +191,12 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
       typeof (body as { server_id: unknown }).server_id === "string"
         ? (body as { server_id: string }).server_id
         : "*";
-    return roleAtLeast(trust.roleFor(opened.accountId, scope), definition?.minRole ?? "owner");
+    return trust.mayRun(
+      opened.accountId,
+      scope,
+      opened.header.type,
+      definition?.minRole ?? "owner",
+    );
   }
 
   function sendSealedEvent(type: string, body: unknown, recipientPublicKey: PublicKey): void {
