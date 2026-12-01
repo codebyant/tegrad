@@ -391,6 +391,12 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
 
   registerHandler("agent.subscribe", (opened, ctx) => {
     const body = opened.body as AgentSubscribeBody;
+    if (
+      trust.isRestricted(opened.accountId) &&
+      body.topics.some((topic) => topic !== "server.status")
+    ) {
+      throw new ProtocolError("command_not_granted", "This key may only follow server status");
+    }
     const key = resolveRecipientKey(opened);
     if (key === null) {
       throw new ProtocolError("untrusted_signer", "Subscriber key is not available");

@@ -145,6 +145,7 @@ export {
   sha256HexSchema,
 } from "./commands/files";
 export {
+  AGENT_FEATURES,
   HOST_COMMANDS,
   type HostInfoBody,
   type HostInfoResult,

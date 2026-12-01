@@ -7,6 +7,9 @@ import { type CommandRegistry, defineCommand } from "../registry";
 export const hostInfoBodySchema = z.object({}).strict();
 export type HostInfoBody = z.infer<typeof hostInfoBodySchema>;
 
+/** Capabilities this agent build announces in `host.info`, so clients can adapt. */
+export const AGENT_FEATURES = ["grant_commands", "status_players", "audit"] as const;
+
 export const hostInfoResultSchema = z.object({
   memory_total_mb: z.number().int().nonnegative(),
   memory_available_mb: z.number().int().nonnegative(),
@@ -14,6 +17,8 @@ export const hostInfoResultSchema = z.object({
   reserved_memory_mb: z.number().int().nonnegative(),
   /** Non-internal IPv4 addresses of the host, so a player can find the server on the network. */
   addresses: z.array(z.string().min(1).max(45)).max(16).optional(),
+  /** Optional capabilities of this agent build; absent means an older agent. */
+  features: z.array(z.string().min(1).max(64)).max(32).optional(),
 });
 export type HostInfoResult = z.infer<typeof hostInfoResultSchema>;
 

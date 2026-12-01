@@ -3,9 +3,11 @@
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { createFlapLimiter, type FlapLimiter } from "../agent/flap-limit";
 import type { CommandQueue } from "../agent/jobs";
 import type { Logger } from "../agent/logger";
 import {
+  type KeyId,
   ProtocolError,
   roleAtLeast,
   type ServerChangeRuntimeBody,
@@ -641,6 +643,10 @@ export interface ServerHandlerHooks {
   readonly onStateChanged?: (serverId: string) => void;
   /** Called after a server was deleted. */
   readonly onDeleted?: (serverId: string) => void;
+  /** Shared limiter for state changes made by restricted keys. */
+  readonly flapLimiter?: FlapLimiter;
+  /** Whether an account may only run the commands its grant lists. */
+  readonly isRestricted?: (accountId: KeyId) => boolean;
 }
 
 export function registerServerHandlers(
@@ -648,6 +654,21 @@ export function registerServerHandlers(
   manager: ServerManager,
   hooks: ServerHandlerHooks = {},
 ): void {
+  const flapLimiter = hooks.flapLimiter ?? createFlapLimiter();
+
+  function assertNotFlapping(
+    opened: { readonly accountId: KeyId },
+    now: number,
+    serverId: string,
+  ): void {
+    if (!hooks.isRestricted?.(opened.accountId)) {
+      return;
+    }
+    if (!flapLimiter.take(opened.accountId, serverId, now)) {
+      throw new ProtocolError("rate_limited", "Too many state changes for this server");
+    }
+  }
+
   queue.registerHandler("server.create", async (opened, ctx) => {
     const body = opened.body as ServerCreateBody;
     const server = await manager.createServer(body);
@@ -662,6 +683,7 @@ export function registerServerHandlers(
 
   queue.registerHandler("server.start", async (opened, ctx) => {
     const body = opened.body as { readonly server_id: string };
+    assertNotFlapping(opened, ctx.now(), body.server_id);
     await manager.startServer(body.server_id);
     ctx.sendEvent("server.started", { server_id: body.server_id });
     hooks.onStateChanged?.(body.server_id);
@@ -669,6 +691,7 @@ export function registerServerHandlers(
 
   queue.registerHandler("server.stop", async (opened, ctx) => {
     const body = opened.body as { readonly server_id: string };
+    assertNotFlapping(opened, ctx.now(), body.server_id);
     await manager.stopServer(body.server_id);
     ctx.sendEvent("server.stopped", { server_id: body.server_id });
     hooks.onStateChanged?.(body.server_id);
@@ -676,6 +699,7 @@ export function registerServerHandlers(
 
   queue.registerHandler("server.restart", async (opened, ctx) => {
     const body = opened.body as { readonly server_id: string };
+    assertNotFlapping(opened, ctx.now(), body.server_id);
     await manager.restartServer(body.server_id);
     ctx.sendEvent("server.restarted", { server_id: body.server_id });
     hooks.onStateChanged?.(body.server_id);

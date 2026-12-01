@@ -27,6 +27,7 @@ import {
   signSessionCertificate,
   type TransportFrame,
 } from "../protocol";
+import { AGENT_FEATURES } from "../protocol/commands/host";
 import { RESERVED_SYSTEM_MEMORY_MB } from "../server/memory";
 import { readAddressesFromFibTrie, readHostAddresses, readHostInfo } from "./host-info";
 import { createCommandQueue, type TransportCommandFrame } from "./jobs";
@@ -157,7 +158,24 @@ describe("readHostInfo", () => {
       cpu_count: 6,
       reserved_memory_mb: RESERVED_SYSTEM_MEMORY_MB,
       addresses: [],
+      features: [...AGENT_FEATURES],
     });
+    expect(hostInfoResultSchema.safeParse(info).success).toBe(true);
+  });
+
+  test("announces the agent features that ship with this release", () => {
+    const dir = makeTempDir();
+    const meminfoPath = join(dir, "meminfo");
+    writeFileSync(meminfoPath, "MemTotal:        8388608 kB\nMemAvailable:    6291456 kB\n");
+
+    const info = readHostInfo({
+      meminfoPath,
+      availableParallelismImpl: () => 4,
+      networkInterfacesImpl: () => ({}),
+      fibTriePath: join(dir, "no-fib-trie"),
+    });
+
+    expect(info.features).toEqual(["grant_commands", "status_players", "audit"]);
     expect(hostInfoResultSchema.safeParse(info).success).toBe(true);
   });
 
@@ -336,6 +354,7 @@ describe("host.info command handler", () => {
       cpu_count: 4,
       reserved_memory_mb: RESERVED_SYSTEM_MEMORY_MB,
       addresses: [],
+      features: [...AGENT_FEATURES],
     });
 
     // Account key cannot decrypt a reply sealed to the session key.

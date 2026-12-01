@@ -20,6 +20,7 @@ import {
   type TimerProvider,
   type WebSocketFactory,
 } from "../agent";
+import { createFlapLimiter } from "../agent/flap-limit";
 import { type BackupManager, createBackupManager, registerBackupHandlers } from "../backup";
 import { fingerprint } from "../crypto";
 import { FileManager, registerFileCommandHandlers } from "../files";
@@ -181,6 +182,8 @@ export async function createAgentRuntime(
       void statusWatcher.refresh(serverId);
     },
     onDeleted: (serverId) => statusWatcher.forget(serverId),
+    flapLimiter: createFlapLimiter(),
+    isRestricted: (accountId) => trust.isRestricted(accountId),
   });
 
   const apiClient = createAgentApiClient({

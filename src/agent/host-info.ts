@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { availableParallelism, networkInterfaces } from "node:os";
 import type { HostInfoResult } from "../protocol";
+import { AGENT_FEATURES } from "../protocol";
 import {
   DEFAULT_MEMINFO_PATH,
   type Meminfo,
@@ -94,5 +95,6 @@ export function readHostInfo(options: ReadHostInfoOptions = {}): HostInfoResult 
     cpu_count: cpuCount,
     reserved_memory_mb: reservedMemoryMb,
     addresses,
+    features: [...AGENT_FEATURES],
   };
 }
