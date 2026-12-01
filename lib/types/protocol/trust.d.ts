@@ -11,6 +11,10 @@ export interface TrustContext {
      * roles come from accepted role grants.
      */
     roleFor(account: KeyId, serverId: string): Role | null;
+    /** True when `account` may run `type` on `serverId`. Owners may run everything. */
+    mayRun(account: KeyId, serverId: string, type: string, minRole: Role): boolean;
+    /** True when the account holds a grant that lists its commands. */
+    isRestricted(account: KeyId): boolean;
     now(): number;
     claimCommand(signer: KeyId, id: string, counter: number): boolean;
 }

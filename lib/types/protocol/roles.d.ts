@@ -23,6 +23,7 @@ export declare function roleAtLeast(role: Role | null | undefined, minimum: Role
 export declare function maxRole<T extends Role>(a: T | null, b: T | null): T | null;
 export declare const ALL_SERVERS: "*";
 export declare const MAX_GRANT_SERVERS = 256;
+export declare const MAX_GRANT_COMMANDS = 32;
 export declare const MAX_MEMBERS = 64;
 export declare const roleGrantSchema: z.ZodObject<{
     v: z.ZodLiteral<1>;
@@ -36,6 +37,7 @@ export declare const roleGrantSchema: z.ZodObject<{
         operator: "operator";
         viewer: "viewer";
     }>;
+    commands: z.ZodOptional<z.ZodArray<z.ZodString>>;
     issued_at: z.ZodNumber;
     expires_at: z.ZodOptional<z.ZodNumber>;
     sig: z.ZodString;
@@ -48,6 +50,8 @@ export interface SignRoleGrantParams {
     readonly agent: KeyId;
     readonly servers: readonly string[] | typeof ALL_SERVERS;
     readonly role: GrantableRole;
+    /** Command types this key may run, on top of the role's own permissions. */
+    readonly commands?: readonly string[];
     readonly issuedAt: number;
     readonly expiresAt?: number;
 }
@@ -74,6 +78,7 @@ export declare const memberEntrySchema: z.ZodObject<{
         viewer: "viewer";
     }>;
     servers: z.ZodUnion<readonly [z.ZodLiteral<"*">, z.ZodArray<z.ZodString>]>;
+    commands: z.ZodOptional<z.ZodArray<z.ZodString>>;
     issued_at: z.ZodNumber;
     expires_at: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
@@ -95,6 +100,14 @@ export declare class RoleTable {
      * return is filtered per server).
      */
     roleFor(account: KeyId, serverId: string, now: number): GrantableRole | null;
+    /**
+     * Whether `account` may run a command of `type` on `serverId` at `minRole`.
+     * A grant that lists `commands` only allows those types, so the answer is the
+     * intersection of the role's permissions and the grant's command list.
+     */
+    commandAllowed(account: KeyId, serverId: string, type: string, minRole: Role, now: number): boolean;
+    /** True when any active grant of `account` lists the commands it may run. */
+    isRestricted(account: KeyId, now: number): boolean;
     set(entry: MemberEntry): void;
     /**
      * Removes grants of `account`. Without `servers`, all of them. With

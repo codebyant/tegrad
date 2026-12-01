@@ -13,6 +13,13 @@ export declare const sessionCertificateSchema: z.ZodObject<{
     sig: z.ZodString;
 }, z.core.$strip>;
 export type SessionCertificate = z.infer<typeof sessionCertificateSchema>;
+export declare const onBehalfOfSchema: z.ZodObject<{
+    via: z.ZodLiteral<"discord">;
+    user_id: z.ZodString;
+    display_name: z.ZodString;
+    guild_id: z.ZodString;
+}, z.core.$strict>;
+export type OnBehalfOf = z.infer<typeof onBehalfOfSchema>;
 export declare const commandHeaderSchema: z.ZodObject<{
     v: z.ZodLiteral<1>;
     id: z.ZodString;
@@ -23,6 +30,12 @@ export declare const commandHeaderSchema: z.ZodObject<{
     expires_at: z.ZodNumber;
     counter: z.ZodNumber;
     reply_to: z.ZodOptional<z.ZodString>;
+    on_behalf_of: z.ZodOptional<z.ZodObject<{
+        via: z.ZodLiteral<"discord">;
+        user_id: z.ZodString;
+        display_name: z.ZodString;
+        guild_id: z.ZodString;
+    }, z.core.$strict>>;
 }, z.core.$strip>;
 export type CommandHeader = z.infer<typeof commandHeaderSchema>;
 export declare const signedCommandSchema: z.ZodObject<{
@@ -36,6 +49,12 @@ export declare const signedCommandSchema: z.ZodObject<{
         expires_at: z.ZodNumber;
         counter: z.ZodNumber;
         reply_to: z.ZodOptional<z.ZodString>;
+        on_behalf_of: z.ZodOptional<z.ZodObject<{
+            via: z.ZodLiteral<"discord">;
+            user_id: z.ZodString;
+            display_name: z.ZodString;
+            guild_id: z.ZodString;
+        }, z.core.$strict>>;
     }, z.core.$strip>;
     payload: z.ZodString;
     session: z.ZodOptional<z.ZodObject<{
@@ -100,6 +119,12 @@ export declare const transportCommandFrameSchema: z.ZodObject<{
             expires_at: z.ZodNumber;
             counter: z.ZodNumber;
             reply_to: z.ZodOptional<z.ZodString>;
+            on_behalf_of: z.ZodOptional<z.ZodObject<{
+                via: z.ZodLiteral<"discord">;
+                user_id: z.ZodString;
+                display_name: z.ZodString;
+                guild_id: z.ZodString;
+            }, z.core.$strict>>;
         }, z.core.$strip>;
         payload: z.ZodString;
         session: z.ZodOptional<z.ZodObject<{
@@ -221,6 +246,12 @@ export declare const transportFrameSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             expires_at: z.ZodNumber;
             counter: z.ZodNumber;
             reply_to: z.ZodOptional<z.ZodString>;
+            on_behalf_of: z.ZodOptional<z.ZodObject<{
+                via: z.ZodLiteral<"discord">;
+                user_id: z.ZodString;
+                display_name: z.ZodString;
+                guild_id: z.ZodString;
+            }, z.core.$strict>>;
         }, z.core.$strip>;
         payload: z.ZodString;
         session: z.ZodOptional<z.ZodObject<{

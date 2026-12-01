@@ -26,6 +26,11 @@ export declare const serverStatusChangedSchema: z.ZodObject<{
         stopping: "stopping";
     }>;
     at: z.ZodNumber;
+    players: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        online: z.ZodNumber;
+        max: z.ZodNumber;
+    }, z.core.$strip>>>;
+    motd: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }, z.core.$strip>;
 export type ServerStatusChanged = z.infer<typeof serverStatusChangedSchema>;
 export declare const agentSubscribeBodySchema: z.ZodObject<{
@@ -49,6 +54,7 @@ export declare const agentMembersSetBodySchema: z.ZodObject<{
             operator: "operator";
             viewer: "viewer";
         }>;
+        commands: z.ZodOptional<z.ZodArray<z.ZodString>>;
         issued_at: z.ZodNumber;
         expires_at: z.ZodOptional<z.ZodNumber>;
         sig: z.ZodString;
@@ -60,6 +66,44 @@ export declare const agentMembersRevokeBodySchema: z.ZodObject<{
     servers: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
 export type AgentMembersRevokeBody = z.infer<typeof agentMembersRevokeBodySchema>;
+export declare const auditEntrySchema: z.ZodObject<{
+    at: z.ZodNumber;
+    type: z.ZodString;
+    server_id: z.ZodString;
+    account: z.ZodString;
+    ok: z.ZodBoolean;
+    error_code: z.ZodOptional<z.ZodString>;
+    on_behalf_of: z.ZodOptional<z.ZodObject<{
+        via: z.ZodLiteral<"discord">;
+        user_id: z.ZodString;
+        display_name: z.ZodString;
+        guild_id: z.ZodString;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+export declare const agentAuditListBodySchema: z.ZodObject<{
+    server_id: z.ZodOptional<z.ZodString>;
+    before: z.ZodOptional<z.ZodNumber>;
+    limit: z.ZodDefault<z.ZodNumber>;
+}, z.core.$strict>;
+export type AgentAuditListBody = z.infer<typeof agentAuditListBodySchema>;
+export declare const agentAuditListResultSchema: z.ZodObject<{
+    entries: z.ZodArray<z.ZodObject<{
+        at: z.ZodNumber;
+        type: z.ZodString;
+        server_id: z.ZodString;
+        account: z.ZodString;
+        ok: z.ZodBoolean;
+        error_code: z.ZodOptional<z.ZodString>;
+        on_behalf_of: z.ZodOptional<z.ZodObject<{
+            via: z.ZodLiteral<"discord">;
+            user_id: z.ZodString;
+            display_name: z.ZodString;
+            guild_id: z.ZodString;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
+export type AgentAuditListResult = z.infer<typeof agentAuditListResultSchema>;
 export declare const agentSubscribeCommand: import("..").CommandDefinition<"agent.subscribe", {
     topics: ("server.backup" | "server.modpack" | "server.status")[];
 }>;
@@ -74,6 +118,7 @@ export declare const agentMembersSetCommand: import("..").CommandDefinition<"age
         agent: string;
         servers: "*" | string[];
         role: "admin" | "editor" | "operator" | "viewer";
+        commands?: string[] | undefined;
         issued_at: number;
         expires_at?: number | undefined;
         sig: string;
@@ -82,6 +127,11 @@ export declare const agentMembersSetCommand: import("..").CommandDefinition<"age
 export declare const agentMembersRevokeCommand: import("..").CommandDefinition<"agent.members.revoke", {
     account: string;
     servers?: string[] | undefined;
+}>;
+export declare const agentAuditListCommand: import("..").CommandDefinition<"agent.audit.list", {
+    server_id?: string | undefined;
+    before?: number | undefined;
+    limit: number;
 }>;
 export declare const AGENT_COMMANDS: readonly [import("..").CommandDefinition<"agent.subscribe", {
     topics: ("server.backup" | "server.modpack" | "server.status")[];
@@ -95,6 +145,7 @@ export declare const AGENT_COMMANDS: readonly [import("..").CommandDefinition<"a
         agent: string;
         servers: "*" | string[];
         role: "admin" | "editor" | "operator" | "viewer";
+        commands?: string[] | undefined;
         issued_at: number;
         expires_at?: number | undefined;
         sig: string;
@@ -102,5 +153,9 @@ export declare const AGENT_COMMANDS: readonly [import("..").CommandDefinition<"a
 }>, import("..").CommandDefinition<"agent.members.revoke", {
     account: string;
     servers?: string[] | undefined;
+}>, import("..").CommandDefinition<"agent.audit.list", {
+    server_id?: string | undefined;
+    before?: number | undefined;
+    limit: number;
 }>];
 export declare function registerAgentCommands(registry: CommandRegistry): CommandRegistry;
