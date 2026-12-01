@@ -19,6 +19,14 @@ export const serverStatusChangedSchema = z.object({
   server_id: serverIdSchema,
   state: serverStateSchema,
   at: z.number().int().nonnegative(),
+  players: z
+    .object({
+      online: z.number().int().nonnegative(),
+      max: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .optional(),
+  motd: z.string().max(256).nullable().optional(),
 });
 export type ServerStatusChanged = z.infer<typeof serverStatusChangedSchema>;
 

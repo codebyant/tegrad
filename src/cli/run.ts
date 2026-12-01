@@ -41,6 +41,7 @@ import {
   type ServerManager,
   type ServerStatusWatcher,
 } from "../server";
+import { pingLocalServer } from "../server/slp";
 import {
   createModpackInstaller,
   createStateManager,
@@ -161,6 +162,14 @@ export async function createAgentRuntime(
   const statusWatcher: ServerStatusWatcher = createServerStatusWatcher({
     listServerIds: () => serverManager.listServers().map((server) => server.id),
     getState: (serverId) => serverManager.getServerState(serverId),
+    readPlayers: async (serverId) => {
+      const server = serverManager.listServers().find((entry) => entry.id === serverId);
+      if (server === undefined) {
+        return null;
+      }
+      const slp = await pingLocalServer(server.port);
+      return slp === null ? null : { online: slp.online, max: slp.max };
+    },
     emit: (change) => {
       queue.publish("server.status", "server.status.changed", change, {
         serverId: change.server_id,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createFlapLimiter, type FlapLimiter } from "../agent/flap-limit";
 import type { CommandQueue } from "../agent/jobs";
@@ -65,11 +65,13 @@ import {
   isEulaAccepted,
   listServerMetadata,
   readServerMetadata,
+  SERVER_PROPERTIES_FILE,
   type ServerMetadata,
   writeEulaFile,
   writeServerMetadata,
   writeServerProperties,
 } from "./registry";
+import { pingLocalServer, stripFormatting } from "./slp";
 import { validateJvmArgs, writeStartScript } from "./start-script";
 import { createServerStatsCollector } from "./stats";
 import { mapUnitState } from "./status-watcher";
@@ -85,12 +87,36 @@ import {
 export interface ServerStatusReport {
   readonly server: ServerMetadata;
   readonly eula_accepted: boolean;
+  readonly players: { readonly online: number; readonly max: number } | null;
+  readonly motd: string | null;
   readonly systemd: {
     readonly active_state: string;
     readonly sub_state: string;
     readonly main_pid: number;
     readonly memory_current_bytes: number | null;
   };
+}
+
+function readMotdFromProperties(serverDir: string): string | null {
+  let content: string;
+  try {
+    content = readFileSync(resolveServerSubpath(serverDir, SERVER_PROPERTIES_FILE), "utf8");
+  } catch {
+    return null;
+  }
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#") || trimmed.startsWith("!")) {
+      continue;
+    }
+    const match = /^motd\s*[=:]\s*(.*)$/.exec(trimmed);
+    if (match === null) {
+      continue;
+    }
+    const motd = stripFormatting(match[1] ?? "");
+    return motd.length > 0 ? motd : null;
+  }
+  return null;
 }
 
 export interface ServerManagerOptions {
@@ -448,10 +474,14 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     const server = readServerMetadata(serversDir, validId);
     const serverDir = resolveServerDir(serversDir, validId);
     const status = await getUnitStatus(validId, options.runFixedImpl);
+    const slp =
+      mapUnitState(status.activeState) === "running" ? await pingLocalServer(server.port) : null;
 
     return {
       server,
       eula_accepted: isEulaAccepted(serverDir),
+      players: slp === null ? null : { online: slp.online, max: slp.max },
+      motd: slp?.motd ?? readMotdFromProperties(serverDir),
       systemd: {
         active_state: status.activeState,
         sub_state: status.subState,
