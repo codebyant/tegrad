@@ -359,4 +359,69 @@ describe("audit log", () => {
       expect(data.entries[0]?.type).toBe("server.start");
     }
   });
+
+  test("a sleep trigger and its player come back from the file log", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tegrad-audit-sleep-"));
+    const path = join(dir, "audit.jsonl");
+    try {
+      const log = createFileAuditLog(path, { maxEntries: 100 });
+      log.record({
+        at: 1,
+        type: "server.start",
+        server_id: SERVER,
+        account: "a".repeat(32),
+        ok: true,
+        trigger: "wake_on_join",
+        player: "Ana_1",
+      });
+      log.record({
+        at: 2,
+        type: "server.stop",
+        server_id: SERVER,
+        account: "a".repeat(32),
+        ok: true,
+        trigger: "idle_stop",
+      });
+
+      const entries = log.list({ limit: 10 });
+      expect(entries).toHaveLength(2);
+      expect(entries[0]).toMatchObject({ trigger: "idle_stop" });
+      expect(entries[0]?.player).toBeUndefined();
+      expect(entries[1]).toMatchObject({ trigger: "wake_on_join", player: "Ana_1" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a line with an invalid player name is dropped when read", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tegrad-audit-bad-player-"));
+    const path = join(dir, "audit.jsonl");
+    try {
+      const log = createFileAuditLog(path, { maxEntries: 100 });
+      log.record({
+        at: 1,
+        type: "server.start",
+        server_id: SERVER,
+        account: "a".repeat(32),
+        ok: true,
+        trigger: "wake_on_join",
+        player: "not a name!",
+      });
+      log.record({
+        at: 2,
+        type: "server.start",
+        server_id: SERVER,
+        account: "a".repeat(32),
+        ok: true,
+        trigger: "wake_on_join",
+        player: "Ana_1",
+      });
+
+      const entries = log.list({ limit: 10 });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.at).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

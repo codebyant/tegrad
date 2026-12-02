@@ -22,6 +22,7 @@ export interface StatePaths {
   readonly networkIsolationPath: string;
   readonly updateDir: string;
   readonly auditPath: string;
+  readonly sleepDir: string;
 }
 
 export function resolveStateDir(
@@ -56,5 +57,6 @@ export function getStatePaths(stateDir: string): StatePaths {
     networkIsolationPath: join(stateDir, "network-isolation.json"),
     updateDir: join(stateDir, "update"),
     auditPath: join(stateDir, "audit.jsonl"),
+    sleepDir: join(stateDir, "sleep"),
   };
 }

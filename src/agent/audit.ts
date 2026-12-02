@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import { auditEntrySchema, type KeyId, type OnBehalfOf } from "../protocol";
+import { type AuditTrigger, auditEntrySchema, type KeyId, type OnBehalfOf } from "../protocol";
 
 export const AUDITED_COMMANDS = ["server.start", "server.stop", "server.restart"] as const;
 
@@ -25,6 +25,10 @@ export interface AuditEntry {
   ok: boolean;
   error_code?: string;
   on_behalf_of?: OnBehalfOf;
+  /** What woke or stopped the server when no command did. */
+  trigger?: AuditTrigger;
+  /** Player the trigger came from, when it came from a join attempt. */
+  player?: string;
 }
 
 export interface AuditLog {
@@ -83,6 +87,8 @@ function parseLines(raw: string): AuditEntry[] {
         ok: entry.ok,
         ...(entry.error_code !== undefined ? { error_code: entry.error_code } : {}),
         ...(entry.on_behalf_of !== undefined ? { on_behalf_of: entry.on_behalf_of } : {}),
+        ...(entry.trigger !== undefined ? { trigger: entry.trigger } : {}),
+        ...(entry.player !== undefined ? { player: entry.player } : {}),
       });
     }
   }

@@ -44,6 +44,7 @@ import {
   type ServerStatusWatcher,
 } from "../server";
 import { pingLocalServer } from "../server/slp";
+import { createSleepStore } from "../sleep/store";
 import {
   createModpackInstaller,
   createStateManager,
@@ -144,6 +145,7 @@ export async function createAgentRuntime(
 
   const configuredServersDir = options.serversDir ?? env.TEGRAD_SERVERS_DIR?.trim();
   const configuredRunDir = options.runDir ?? env.TEGRAD_RUN_DIR?.trim();
+  const sleepStore = createSleepStore(getStatePaths(options.stateDir).sleepDir);
   let backupManagerRef: BackupManager | null = null;
   const serverManager = createServerManager({
     logger,
@@ -152,6 +154,7 @@ export async function createAgentRuntime(
       : {}),
     ...(configuredRunDir && configuredRunDir.length > 0 ? { runDir: configuredRunDir } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
+    sleepStore,
     backupBeforeChange: async (serverId: string) => {
       if (backupManagerRef === null) {
         throw new ProtocolError("backup_failed", "Backup manager is not ready");
@@ -197,6 +200,7 @@ export async function createAgentRuntime(
     onDeleted: (serverId) => statusWatcher.forget(serverId),
     flapLimiter: createFlapLimiter(),
     isRestricted: (accountId) => trust.isRestricted(accountId),
+    sleepStore,
   });
 
   const apiClient = createAgentApiClient({

@@ -41,6 +41,48 @@ export const consoleLineSchema = z
     message: "Console line must not contain newline, carriage return, or NUL characters",
   });
 
+/** Longest text a sleep setting may carry, in UTF-16 code units. */
+export const SLEEP_TEXT_MAX_LENGTH = 256;
+/** Longest idle timeout a server may be given, in minutes (one day). */
+export const SLEEP_AUTO_STOP_MAX_MINUTES = 1440;
+export const WAKE_ON_JOIN_MODES = ["off", "anyone", "whitelist"] as const;
+export const wakeOnJoinSchema = z.enum(WAKE_ON_JOIN_MODES);
+export type WakeOnJoin = z.infer<typeof wakeOnJoinSchema>;
+
+const sleepTextSchema = z
+  .string()
+  .max(SLEEP_TEXT_MAX_LENGTH)
+  .refine((value) => !value.includes("\0"), { message: "Text must not contain NUL" });
+
+const requiredSleepTextSchema = sleepTextSchema.pipe(z.string().min(1));
+
+/**
+ * Sleep mode of one server: when it turns itself off and how it reacts to someone
+ * trying to join while it is off. Absent means sleep mode is not configured.
+ */
+export const serverSleepSettingsSchema = z
+  .object({
+    /** Minutes without players before the server stops; null turns the idle stop off. */
+    auto_stop_minutes: z.number().int().min(1).max(SLEEP_AUTO_STOP_MAX_MINUTES).nullable(),
+    wake_on_join: wakeOnJoinSchema,
+    /** What the status list shows while the server sleeps; may be empty. */
+    sleeping_motd: sleepTextSchema,
+    wake_kick_message: requiredSleepTextSchema,
+    wake_denied_message: requiredSleepTextSchema,
+    wake_blocked_message: requiredSleepTextSchema,
+  })
+  .strict();
+export type ServerSleepSettings = z.infer<typeof serverSleepSettingsSchema>;
+
+export const SLEEP_ERROR_CODES = [
+  "port_in_use",
+  "port_shared",
+  "start_failed",
+  "wake_limited",
+] as const;
+export const sleepErrorCodeSchema = z.enum(SLEEP_ERROR_CODES);
+export type SleepErrorCode = z.infer<typeof sleepErrorCodeSchema>;
+
 const strictServerIdBodySchema = z
   .object({
     server_id: serverIdSchema,
@@ -82,6 +124,7 @@ export const serverUpdateSettingsBodySchema = z
     port: serverPortSchema.optional(),
     start_on_boot: serverStartOnBootSchema.optional(),
     eula_accepted: z.boolean().optional(),
+    sleep: serverSleepSettingsSchema.optional(),
   })
   .strict();
 

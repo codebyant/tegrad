@@ -19,6 +19,7 @@ import {
   signSessionCertificate,
   type TransportFrame,
 } from "../protocol";
+import { createSleepStore } from "../sleep/store";
 import {
   createServerManager,
   type FetchLike,
@@ -567,5 +568,175 @@ describe("server ports", () => {
       { server_id: "c", from: 25565, to: 25567 },
     ]);
     expect(manager.listServers().find((s) => s.id === "a")?.port).toBe(25565);
+  });
+});
+
+describe("sleep settings", () => {
+  const SLEEP = {
+    auto_stop_minutes: 10,
+    wake_on_join: "whitelist" as const,
+    sleeping_motd: "Zzz",
+    wake_kick_message: "Waking up",
+    wake_denied_message: "Not allowed",
+    wake_blocked_message: "Cannot wake",
+  };
+
+  const CREATE = {
+    server_id: "sleepy",
+    name: "Sleepy",
+    minecraft_version: "1.21.4",
+    loader: "vanilla" as const,
+    memory_mb: 1024,
+    jvm_args: [],
+    eula_accepted: true,
+  };
+
+  function makeSleepFixture() {
+    const serversDir = makeTempDir("tegrad-rt-sleep-");
+    const runDir = makeTempDir("tegrad-rt-sleep-run-");
+    const stateDir = makeTempDir("tegrad-rt-sleep-state-");
+    preinstallFakeJava(serversDir, 21);
+
+    const agent = generateSigningKeyPair();
+    const account = generateSigningKeyPair();
+    const agentId = fingerprint(agent.publicKey);
+    const now = 1_700_000_000_000;
+
+    const registry = createCoreRegistry();
+    const trust = createInMemoryTrustContext({
+      agentKeyPair: agent,
+      trustedAccountKeys: [account.publicKey],
+      now: () => now,
+    });
+
+    const frames: TransportFrame[] = [];
+    const queue = createCommandQueue({
+      trust,
+      registry,
+      sendFrame: (frame) => frames.push(frame),
+      logger: makeSilentLogger(),
+    });
+
+    const sleepDir = join(stateDir, "sleep");
+    const sleepStore = createSleepStore(sleepDir);
+    const manager = createServerManager({
+      serversDir,
+      runDir,
+      platform: "linux",
+      fetchImpl: makeFakeVanillaFetch(),
+      runFixedImpl: makeSystemdFake().runFixedImpl,
+      readMeminfoImpl: () => ({ memTotalMb: 16384, memAvailableMb: 12000 }),
+      now: () => now,
+      sleepStore,
+    });
+    registerServerHandlers(queue, manager, { sleepStore });
+
+    function openEvents() {
+      return frames
+        .filter(
+          (frame): frame is Extract<TransportFrame, { kind: "event" }> => frame.kind === "event",
+        )
+        .map((frame) => openTestEvent(frame.body, agent.publicKey, account));
+    }
+
+    let counter = 0;
+
+    return {
+      manager,
+      sleepDir,
+      async send(type: string, body: unknown): Promise<void> {
+        counter++;
+        const command = createSignedCommand(
+          {
+            type,
+            body,
+            agentPublicKey: agent.publicKey,
+            signer: account,
+            counter,
+            now,
+          },
+          registry,
+        );
+        const frame: TransportCommandFrame = {
+          v: PROTOCOL_VERSION,
+          kind: "command",
+          route: { agent: agentId },
+          body: command,
+        };
+        await queue.enqueue(frame);
+      },
+      lastAck(): { ok: boolean; code?: string } {
+        for (let i = frames.length - 1; i >= 0; i--) {
+          const frame = frames[i];
+          if (frame?.kind === "ack") {
+            return frame.body.code !== undefined
+              ? { ok: frame.body.ok, code: frame.body.code }
+              : { ok: frame.body.ok };
+          }
+        }
+        throw new Error("no ack");
+      },
+      eventBody(type: string): Record<string, unknown> {
+        const matching = openEvents().filter((opened) => opened.header.type === type);
+        const last = matching[matching.length - 1];
+        if (last === undefined) {
+          throw new Error(`Expected ${type} event`);
+        }
+        return last.body as Record<string, unknown>;
+      },
+      hasEvent(type: string): boolean {
+        return openEvents().some((opened) => opened.header.type === type);
+      },
+    };
+  }
+
+  test("server.status reads as awake with no sleep settings", async () => {
+    const f = makeSleepFixture();
+    await f.manager.createServer(CREATE);
+
+    await f.send("server.status", { server_id: "sleepy" });
+    expect(f.lastAck()).toEqual({ ok: true });
+
+    const status = f.eventBody("server.status.result");
+    expect(status.sleep).toBeNull();
+    expect(status.sleeping).toBe(false);
+    expect(status.sleep_error).toBeNull();
+    expect(status.last_boot_ms).toBeNull();
+    expect(status.whitelist_count).toBeNull();
+  });
+
+  test("update_settings stores the sleep settings and status reports them back", async () => {
+    const f = makeSleepFixture();
+    await f.manager.createServer(CREATE);
+
+    await f.send("server.update_settings", { server_id: "sleepy", sleep: SLEEP });
+    expect(f.lastAck()).toEqual({ ok: true });
+    expect(f.eventBody("server.settings.updated").sleep).toEqual(SLEEP);
+
+    await f.send("server.status", { server_id: "sleepy" });
+    expect(f.eventBody("server.status.result").sleep).toEqual(SLEEP);
+  });
+
+  test("update_settings refuses sleep settings with an empty message", async () => {
+    const f = makeSleepFixture();
+    await f.manager.createServer(CREATE);
+
+    await expect(
+      f.send("server.update_settings", {
+        server_id: "sleepy",
+        sleep: { ...SLEEP, wake_kick_message: "" },
+      }),
+    ).rejects.toMatchObject({ code: "invalid_body" });
+    expect(f.hasEvent("server.settings.updated")).toBe(false);
+  });
+
+  test("deleteServer removes the server's sleep record", async () => {
+    const f = makeSleepFixture();
+    await f.manager.createServer(CREATE);
+    await f.send("server.update_settings", { server_id: "sleepy", sleep: SLEEP });
+    expect(existsSync(join(f.sleepDir, "sleepy.json"))).toBe(true);
+
+    await f.manager.deleteServer("sleepy");
+    expect(existsSync(join(f.sleepDir, "sleepy.json"))).toBe(false);
   });
 });

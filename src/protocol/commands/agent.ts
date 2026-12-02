@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type CommandRegistry, defineCommand } from "../registry";
 import { roleGrantSchema } from "../roles";
 import { keyIdSchema, onBehalfOfSchema } from "../schemas";
-import { serverIdSchema } from "./server";
+import { serverIdSchema, sleepErrorCodeSchema } from "./server";
 
 export const SUBSCRIPTION_TOPICS = ["server.status", "server.backup", "server.modpack"] as const;
 export const subscriptionTopicSchema = z.enum(SUBSCRIPTION_TOPICS);
@@ -27,6 +27,8 @@ export const serverStatusChangedSchema = z.object({
     .nullable()
     .optional(),
   motd: z.string().max(256).nullable().optional(),
+  sleeping: z.boolean().optional(),
+  sleep_error: sleepErrorCodeSchema.nullable().optional(),
 });
 export type ServerStatusChanged = z.infer<typeof serverStatusChangedSchema>;
 
@@ -52,6 +54,12 @@ export const agentMembersRevokeBodySchema = z
   .strict();
 export type AgentMembersRevokeBody = z.infer<typeof agentMembersRevokeBodySchema>;
 
+export const AUDIT_TRIGGERS = ["idle_stop", "wake_on_join", "wake_limited"] as const;
+export const auditTriggerSchema = z.enum(AUDIT_TRIGGERS);
+export type AuditTrigger = z.infer<typeof auditTriggerSchema>;
+
+export const auditPlayerSchema = z.string().regex(/^[A-Za-z0-9_]{1,16}$/);
+
 export const auditEntrySchema = z
   .object({
     at: z.number().int().nonnegative(),
@@ -61,6 +69,8 @@ export const auditEntrySchema = z
     ok: z.boolean(),
     error_code: z.string().min(1).optional(),
     on_behalf_of: onBehalfOfSchema.optional(),
+    trigger: auditTriggerSchema.optional(),
+    player: auditPlayerSchema.optional(),
   })
   .strict();
 export type AuditEntry = z.infer<typeof auditEntrySchema>;

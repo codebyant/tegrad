@@ -14,13 +14,17 @@ import {
   type ServerConsoleSendBody,
   type ServerConsoleSubscribeBody,
   type ServerCreateBody,
+  type ServerSleepSettings,
   type ServerState,
   type ServerStatsBody,
   type ServerStatsResult,
   type ServerUpdateSettingsBody,
+  type SleepErrorCode,
   serverCreateBodySchema,
   serverUpdateSettingsBodySchema,
 } from "../protocol";
+import { readWhitelistNames } from "../sleep/server-files";
+import type { SleepStore } from "../sleep/store";
 import { changeServerRuntime } from "./change-runtime";
 import {
   type ConsoleEventEmitter,
@@ -95,6 +99,11 @@ export interface ServerStatusReport {
     readonly main_pid: number;
     readonly memory_current_bytes: number | null;
   };
+  readonly sleep: ServerSleepSettings | null;
+  readonly sleeping: boolean;
+  readonly sleep_error: SleepErrorCode | null;
+  readonly last_boot_ms: number | null;
+  readonly whitelist_count: number | null;
 }
 
 function readMotdFromProperties(serverDir: string): string | null {
@@ -142,6 +151,12 @@ export interface ServerManagerOptions {
   readonly backupBeforeChange?: (serverId: string) => Promise<void>;
   /** Ports already listened on by this machine; tests replace it. */
   readonly listeningPorts?: ListeningPorts;
+  readonly sleepStore?: SleepStore;
+  /** Live sleep state of a server; without it every server reads as awake and without errors. */
+  readonly sleepInfo?: (serverId: string) => {
+    sleeping: boolean;
+    sleep_error: SleepErrorCode | null;
+  };
 }
 
 export interface PortMove {
@@ -466,6 +481,7 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
 
     const serverDir = resolveServerDir(serversDir, validId);
     rmSync(serverDir, { recursive: true, force: true });
+    options.sleepStore?.remove(validId);
     options.logger?.info("Deleted Minecraft server", { serverId: validId });
   }
 
@@ -476,6 +492,8 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     const status = await getUnitStatus(validId, options.runFixedImpl);
     const slp =
       mapUnitState(status.activeState) === "running" ? await pingLocalServer(server.port) : null;
+    const sleepRecord = options.sleepStore?.read(validId) ?? null;
+    const sleepStatus = options.sleepInfo?.(validId);
 
     return {
       server,
@@ -488,6 +506,11 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
         main_pid: status.mainPid,
         memory_current_bytes: status.memoryCurrentBytes,
       },
+      sleep: sleepRecord?.settings ?? null,
+      sleeping: sleepStatus?.sleeping ?? false,
+      sleep_error: sleepStatus?.sleep_error ?? null,
+      last_boot_ms: sleepRecord?.last_boot_ms ?? null,
+      whitelist_count: readWhitelistNames(serverDir)?.length ?? null,
     };
   }
 
@@ -677,6 +700,8 @@ export interface ServerHandlerHooks {
   readonly flapLimiter?: FlapLimiter;
   /** Whether an account may only run the commands its grant lists. */
   readonly isRestricted?: (accountId: KeyId) => boolean;
+  /** Where a server's sleep settings are kept; without it they cannot be saved. */
+  readonly sleepStore?: SleepStore;
 }
 
 export function registerServerHandlers(
@@ -764,7 +789,11 @@ export function registerServerHandlers(
   queue.registerHandler("server.update_settings", (opened, ctx) => {
     const body = opened.body as ServerUpdateSettingsBody;
     const server = manager.updateServerSettings(body);
-    ctx.sendEvent("server.settings.updated", { server });
+    if (body.sleep !== undefined) {
+      hooks.sleepStore?.writeSettings(body.server_id, body.sleep);
+    }
+    const sleep = hooks.sleepStore?.read(body.server_id)?.settings ?? null;
+    ctx.sendEvent("server.settings.updated", { server, sleep });
   });
 
   queue.registerHandler("server.console.send", (opened) => {
