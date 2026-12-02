@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Antônio Miranda <oi@antmiranda.dev>
 
 import { z } from "zod";
+import { decodeVarInt, encodeString, encodeVarInt, framePacket } from "../sleep/mc-protocol";
 
 /** Protocol sent in the handshake; status replies do not depend on it. */
 const HANDSHAKE_PROTOCOL = 765;
@@ -73,49 +74,6 @@ export function motdFromDescription(description: unknown): string {
     return own + extra;
   }
   return "";
-}
-
-function encodeVarInt(value: number): Buffer {
-  const bytes: number[] = [];
-  let remaining = value >>> 0;
-  do {
-    let byte = remaining & 0x7f;
-    remaining >>>= 7;
-    if (remaining !== 0) {
-      byte |= 0x80;
-    }
-    bytes.push(byte);
-  } while (remaining !== 0);
-  return Buffer.from(bytes);
-}
-
-function decodeVarInt(buffer: Buffer, offset = 0): { value: number; size: number } | null {
-  let value = 0;
-  for (let i = 0; i < 5; i += 1) {
-    const index = offset + i;
-    if (index >= buffer.length) {
-      return null;
-    }
-    const byte = buffer[index];
-    if (byte === undefined) {
-      return null;
-    }
-    value |= (byte & 0x7f) << (7 * i);
-    if ((byte & 0x80) === 0) {
-      return { value: value | 0, size: i + 1 };
-    }
-  }
-  throw new Error("VarInt is too long");
-}
-
-function encodeString(value: string): Buffer {
-  const bytes = Buffer.from(value, "utf8");
-  return Buffer.concat([encodeVarInt(bytes.length), bytes]);
-}
-
-function framePacket(packetId: number, payload: Buffer): Buffer {
-  const body = Buffer.concat([encodeVarInt(packetId), payload]);
-  return Buffer.concat([encodeVarInt(body.length), body]);
 }
 
 function buildHandshakePacket(host: string, port: number): Buffer {
