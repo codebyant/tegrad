@@ -31,6 +31,13 @@ export declare const serverStatusChangedSchema: z.ZodObject<{
         max: z.ZodNumber;
     }, z.core.$strip>>>;
     motd: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    sleeping: z.ZodOptional<z.ZodBoolean>;
+    sleep_error: z.ZodOptional<z.ZodNullable<z.ZodEnum<{
+        port_in_use: "port_in_use";
+        port_shared: "port_shared";
+        start_failed: "start_failed";
+        wake_limited: "wake_limited";
+    }>>>;
 }, z.core.$strip>;
 export type ServerStatusChanged = z.infer<typeof serverStatusChangedSchema>;
 export declare const agentSubscribeBodySchema: z.ZodObject<{
@@ -66,6 +73,14 @@ export declare const agentMembersRevokeBodySchema: z.ZodObject<{
     servers: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
 export type AgentMembersRevokeBody = z.infer<typeof agentMembersRevokeBodySchema>;
+export declare const AUDIT_TRIGGERS: readonly ["idle_stop", "wake_on_join", "wake_limited"];
+export declare const auditTriggerSchema: z.ZodEnum<{
+    idle_stop: "idle_stop";
+    wake_limited: "wake_limited";
+    wake_on_join: "wake_on_join";
+}>;
+export type AuditTrigger = z.infer<typeof auditTriggerSchema>;
+export declare const auditPlayerSchema: z.ZodString;
 export declare const auditEntrySchema: z.ZodObject<{
     at: z.ZodNumber;
     type: z.ZodString;
@@ -79,6 +94,12 @@ export declare const auditEntrySchema: z.ZodObject<{
         display_name: z.ZodString;
         guild_id: z.ZodString;
     }, z.core.$strict>>;
+    trigger: z.ZodOptional<z.ZodEnum<{
+        idle_stop: "idle_stop";
+        wake_limited: "wake_limited";
+        wake_on_join: "wake_on_join";
+    }>>;
+    player: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
 export declare const agentAuditListBodySchema: z.ZodObject<{
@@ -101,6 +122,12 @@ export declare const agentAuditListResultSchema: z.ZodObject<{
             display_name: z.ZodString;
             guild_id: z.ZodString;
         }, z.core.$strict>>;
+        trigger: z.ZodOptional<z.ZodEnum<{
+            idle_stop: "idle_stop";
+            wake_limited: "wake_limited";
+            wake_on_join: "wake_on_join";
+        }>>;
+        player: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
 export type AgentAuditListResult = z.infer<typeof agentAuditListResultSchema>;

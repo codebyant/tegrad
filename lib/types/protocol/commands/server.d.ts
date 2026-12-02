@@ -29,6 +29,42 @@ export type ServerStartOnBoot = z.infer<typeof serverStartOnBootSchema>;
 export declare const DEFAULT_START_ON_BOOT: ServerStartOnBoot;
 export declare const serverMemoryMbSchema: z.ZodNumber;
 export declare const consoleLineSchema: z.ZodString;
+/** Longest text a sleep setting may carry, in UTF-16 code units. */
+export declare const SLEEP_TEXT_MAX_LENGTH = 256;
+/** Longest idle timeout a server may be given, in minutes (one day). */
+export declare const SLEEP_AUTO_STOP_MAX_MINUTES = 1440;
+export declare const WAKE_ON_JOIN_MODES: readonly ["off", "anyone", "whitelist"];
+export declare const wakeOnJoinSchema: z.ZodEnum<{
+    anyone: "anyone";
+    off: "off";
+    whitelist: "whitelist";
+}>;
+export type WakeOnJoin = z.infer<typeof wakeOnJoinSchema>;
+/**
+ * Sleep mode of one server: when it turns itself off and how it reacts to someone
+ * trying to join while it is off. Absent means sleep mode is not configured.
+ */
+export declare const serverSleepSettingsSchema: z.ZodObject<{
+    auto_stop_minutes: z.ZodNullable<z.ZodNumber>;
+    wake_on_join: z.ZodEnum<{
+        anyone: "anyone";
+        off: "off";
+        whitelist: "whitelist";
+    }>;
+    sleeping_motd: z.ZodString;
+    wake_kick_message: z.ZodPipe<z.ZodString, z.ZodString>;
+    wake_denied_message: z.ZodPipe<z.ZodString, z.ZodString>;
+    wake_blocked_message: z.ZodPipe<z.ZodString, z.ZodString>;
+}, z.core.$strict>;
+export type ServerSleepSettings = z.infer<typeof serverSleepSettingsSchema>;
+export declare const SLEEP_ERROR_CODES: readonly ["port_in_use", "port_shared", "start_failed", "wake_limited"];
+export declare const sleepErrorCodeSchema: z.ZodEnum<{
+    port_in_use: "port_in_use";
+    port_shared: "port_shared";
+    start_failed: "start_failed";
+    wake_limited: "wake_limited";
+}>;
+export type SleepErrorCode = z.infer<typeof sleepErrorCodeSchema>;
 export declare const minecraftVersionSchema: z.ZodString;
 export declare const loaderVersionSchema: z.ZodString;
 export declare const serverCreateBodySchema: z.ZodObject<{
@@ -72,6 +108,18 @@ export declare const serverUpdateSettingsBodySchema: z.ZodObject<{
         previous: "previous";
     }>>;
     eula_accepted: z.ZodOptional<z.ZodBoolean>;
+    sleep: z.ZodOptional<z.ZodObject<{
+        auto_stop_minutes: z.ZodNullable<z.ZodNumber>;
+        wake_on_join: z.ZodEnum<{
+            anyone: "anyone";
+            off: "off";
+            whitelist: "whitelist";
+        }>;
+        sleeping_motd: z.ZodString;
+        wake_kick_message: z.ZodPipe<z.ZodString, z.ZodString>;
+        wake_denied_message: z.ZodPipe<z.ZodString, z.ZodString>;
+        wake_blocked_message: z.ZodPipe<z.ZodString, z.ZodString>;
+    }, z.core.$strict>>;
 }, z.core.$strict>;
 export declare const serverConsoleSendBodySchema: z.ZodObject<{
     server_id: z.ZodString;
@@ -141,6 +189,14 @@ export declare const serverUpdateSettingsCommand: import("..").CommandDefinition
     port?: number | undefined;
     start_on_boot?: "off" | "on" | "previous" | undefined;
     eula_accepted?: boolean | undefined;
+    sleep?: {
+        auto_stop_minutes: number | null;
+        wake_on_join: "anyone" | "off" | "whitelist";
+        sleeping_motd: string;
+        wake_kick_message: string;
+        wake_denied_message: string;
+        wake_blocked_message: string;
+    } | undefined;
 }>;
 export declare const serverConsoleSendCommand: import("..").CommandDefinition<"server.console.send", {
     server_id: string;
@@ -189,6 +245,14 @@ export declare const SERVER_COMMANDS: readonly [import("..").CommandDefinition<"
     port?: number | undefined;
     start_on_boot?: "off" | "on" | "previous" | undefined;
     eula_accepted?: boolean | undefined;
+    sleep?: {
+        auto_stop_minutes: number | null;
+        wake_on_join: "anyone" | "off" | "whitelist";
+        sleeping_motd: string;
+        wake_kick_message: string;
+        wake_denied_message: string;
+        wake_blocked_message: string;
+    } | undefined;
 }>, import("..").CommandDefinition<"server.console.send", {
     server_id: string;
     line: string;

@@ -3,7 +3,7 @@ import { type CommandRegistry } from "../registry";
 export declare const hostInfoBodySchema: z.ZodObject<{}, z.core.$strict>;
 export type HostInfoBody = z.infer<typeof hostInfoBodySchema>;
 /** Capabilities this agent build announces in `host.info`, so clients can adapt. */
-export declare const AGENT_FEATURES: readonly ["grant_commands", "status_players", "audit"];
+export declare const AGENT_FEATURES: readonly ["grant_commands", "status_players", "audit", "sleep_mode"];
 export declare const hostInfoResultSchema: z.ZodObject<{
     memory_total_mb: z.ZodNumber;
     memory_available_mb: z.ZodNumber;
