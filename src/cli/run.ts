@@ -21,7 +21,7 @@ import {
   type TimerProvider,
   type WebSocketFactory,
 } from "../agent";
-import { createFileAuditLog } from "../agent/audit";
+import { type AuditEntry, createFileAuditLog } from "../agent/audit";
 import { createFlapLimiter } from "../agent/flap-limit";
 import { type BackupManager, createBackupManager, registerBackupHandlers } from "../backup";
 import { fingerprint } from "../crypto";
@@ -43,8 +43,14 @@ import {
   type ServerManager,
   type ServerStatusWatcher,
 } from "../server";
-import { pingLocalServer } from "../server/slp";
-import { createSleepStore } from "../sleep/store";
+import { pingLocalServer, pingLocalServerDetailed } from "../server/slp";
+import {
+  createSleepManager,
+  createSleepMonitor,
+  createSleepStore,
+  type SleepManager,
+  type SleepMonitor,
+} from "../sleep";
 import {
   createModpackInstaller,
   createStateManager,
@@ -93,6 +99,8 @@ export interface AgentRuntime {
   readonly modpackInstaller: ModpackInstaller;
   readonly backupManager: BackupManager;
   readonly tunnelManager: PlayitTunnelManager;
+  readonly sleepManager: SleepManager;
+  readonly sleepMonitor: SleepMonitor;
   start(): void;
   shutdown(drainTimeoutMs?: number): Promise<void>;
 }
@@ -145,8 +153,18 @@ export async function createAgentRuntime(
 
   const configuredServersDir = options.serversDir ?? env.TEGRAD_SERVERS_DIR?.trim();
   const configuredRunDir = options.runDir ?? env.TEGRAD_RUN_DIR?.trim();
+  const now = options.now ?? Date.now;
   const sleepStore = createSleepStore(getStatePaths(options.stateDir).sleepDir);
   let backupManagerRef: BackupManager | null = null;
+  let sleepManagerRef: SleepManager | null = null;
+  let sleepMonitorRef: SleepMonitor | null = null;
+  const sleepTimers =
+    options.timers !== undefined
+      ? {
+          setInterval: (fn: () => void, ms: number) => options.timers?.setInterval(fn, ms),
+          clearInterval: (handle: unknown) => options.timers?.clearInterval(handle),
+        }
+      : undefined;
   const serverManager = createServerManager({
     logger,
     ...(configuredServersDir && configuredServersDir.length > 0
@@ -155,6 +173,12 @@ export async function createAgentRuntime(
     ...(configuredRunDir && configuredRunDir.length > 0 ? { runDir: configuredRunDir } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
     sleepStore,
+    sleepInfo: (serverId: string) =>
+      sleepManagerRef?.info(serverId) ?? { sleeping: false, sleep_error: null },
+    beforeStart: async (serverId: string) => {
+      await sleepManagerRef?.beforeStart(serverId);
+      sleepMonitorRef?.noteStartRequested(serverId, now());
+    },
     backupBeforeChange: async (serverId: string) => {
       if (backupManagerRef === null) {
         throw new ProtocolError("backup_failed", "Backup manager is not ready");
@@ -166,6 +190,43 @@ export async function createAgentRuntime(
       });
     },
   });
+  function audit(entry: AuditEntry): void {
+    try {
+      auditLog.record(entry);
+    } catch (error) {
+      logger.warn("Failed to write audit entry", {
+        type: entry.type,
+        serverId: entry.server_id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  async function publishSleep(serverId: string): Promise<void> {
+    try {
+      const state = await serverManager.getServerState(serverId);
+      if (state === null) {
+        return;
+      }
+      const info = sleepManagerRef?.info(serverId) ?? { sleeping: false, sleep_error: null };
+      queue.publish(
+        "server.status",
+        "server.status.changed",
+        {
+          server_id: serverId,
+          state,
+          at: now(),
+          sleeping: info.sleeping,
+          sleep_error: info.sleep_error,
+        },
+        { serverId },
+      );
+    } catch (error) {
+      logger.warn("Failed to publish a sleep change", {
+        serverId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
   const statusWatcher: ServerStatusWatcher = createServerStatusWatcher({
     listServerIds: () => serverManager.listServers().map((server) => server.id),
     getState: (serverId) => serverManager.getServerState(serverId),
@@ -178,26 +239,97 @@ export async function createAgentRuntime(
       return slp === null ? null : { online: slp.online, max: slp.max };
     },
     emit: (change) => {
-      queue.publish("server.status", "server.status.changed", change, {
-        serverId: change.server_id,
-      });
+      queue.publish(
+        "server.status",
+        "server.status.changed",
+        {
+          ...change,
+          ...(sleepManagerRef?.info(change.server_id) ?? { sleeping: false, sleep_error: null }),
+        },
+        {
+          serverId: change.server_id,
+        },
+      );
     },
     shouldPoll: () => queue.subscriberCount() > 0,
     ...(options.now !== undefined ? { now: options.now } : {}),
-    ...(options.timers !== undefined
-      ? {
-          timers: {
-            setInterval: (fn: () => void, ms: number) => options.timers?.setInterval(fn, ms),
-            clearInterval: (handle: unknown) => options.timers?.clearInterval(handle),
-          },
-        }
-      : {}),
+    ...(sleepTimers !== undefined ? { timers: sleepTimers } : {}),
   });
+  const sleepMonitor = createSleepMonitor({
+    store: sleepStore,
+    listServers: () =>
+      serverManager.listServers().map((server) => ({ id: server.id, port: server.port })),
+    getState: (serverId) => serverManager.getServerState(serverId),
+    ping: (port) => pingLocalServerDetailed(port),
+    stopServer: async (serverId) => {
+      await serverManager.stopServer(serverId);
+      void statusWatcher.refresh(serverId);
+      void sleepManagerRef?.reconcile(serverId);
+    },
+    onIdleStop: (serverId) =>
+      audit({
+        at: now(),
+        type: "server.stop",
+        server_id: serverId,
+        account: agentId,
+        ok: true,
+        trigger: "idle_stop",
+      }),
+    logger,
+    now,
+    ...(sleepTimers !== undefined ? { timers: sleepTimers } : {}),
+  });
+  sleepMonitorRef = sleepMonitor;
+  const sleepManager = createSleepManager({
+    store: sleepStore,
+    listServers: () => serverManager.listServers(),
+    getState: (serverId) => serverManager.getServerState(serverId),
+    startServer: async (serverId) => {
+      await serverManager.startServer(serverId);
+      void statusWatcher.refresh(serverId);
+    },
+    serverDir: (serverId) => serverManager.serverDirOf(serverId),
+    onChange: (serverId) => void publishSleep(serverId),
+    onWake: (serverId, player) =>
+      audit({
+        at: now(),
+        type: "server.start",
+        server_id: serverId,
+        account: agentId,
+        ok: true,
+        trigger: "wake_on_join",
+        player,
+      }),
+    onWakeLimited: (serverId, player) =>
+      audit({
+        at: now(),
+        type: "server.start",
+        server_id: serverId,
+        account: agentId,
+        ok: false,
+        error_code: "wake_limited",
+        trigger: "wake_limited",
+        player,
+      }),
+    logger,
+    now,
+    ...(sleepTimers !== undefined ? { timers: sleepTimers } : {}),
+  });
+  sleepManagerRef = sleepManager;
   registerServerHandlers(queue, serverManager, {
     onStateChanged: (serverId) => {
       void statusWatcher.refresh(serverId);
+      void sleepManagerRef?.reconcile(serverId);
     },
-    onDeleted: (serverId) => statusWatcher.forget(serverId),
+    onDeleted: (serverId) => {
+      statusWatcher.forget(serverId);
+      sleepManagerRef?.forget(serverId);
+      sleepMonitorRef?.forget(serverId);
+    },
+    onSettingsUpdated: (serverId) => {
+      sleepMonitorRef?.forget(serverId);
+      void sleepManagerRef?.reconcile(serverId);
+    },
     flapLimiter: createFlapLimiter(),
     isRestricted: (accountId) => trust.isRestricted(accountId),
     sleepStore,
@@ -387,11 +519,15 @@ export async function createAgentRuntime(
     modpackInstaller,
     backupManager,
     tunnelManager,
+    sleepManager,
+    sleepMonitor,
 
     start(): void {
       logger.info("Starting tegrad", { agentId });
       connection.start();
       statusWatcher.start();
+      sleepMonitor.start();
+      sleepManager.start();
       updater.start();
       backupManager.start();
       modpackInstaller.start();
@@ -419,6 +555,8 @@ export async function createAgentRuntime(
         logger.info("Shutting down tegrad");
         updater.stop();
         statusWatcher.stop();
+        sleepMonitor.stop();
+        sleepManager.stop();
         backupManager.close();
         await modpackInstaller.close();
         await tunnelManager.close();

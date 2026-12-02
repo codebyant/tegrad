@@ -157,6 +157,8 @@ export interface ServerManagerOptions {
     sleeping: boolean;
     sleep_error: SleepErrorCode | null;
   };
+  /** Runs right before systemd is asked to start a server (frees the port the sleep listener holds). */
+  readonly beforeStart?: (serverId: string) => Promise<void>;
 }
 
 export interface PortMove {
@@ -176,6 +178,8 @@ export interface ServerManager {
   getServerStats(serverId: string): Promise<ServerStatsResult>;
   /** Current state of a server's unit as clients see it, or null when unknown. */
   getServerState(serverId: string): Promise<ServerState | null>;
+  /** Folder of a server, with its id checked to be a valid one. */
+  serverDirOf(serverId: string): string;
   listServers(): ServerMetadata[];
   updateServerSettings(params: ServerUpdateSettingsBody): ServerMetadata;
   /**
@@ -398,6 +402,8 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       reservedSystemMb: options.reservedSystemMb ?? RESERVED_SYSTEM_MEMORY_MB,
     });
 
+    await options.beforeStart?.(validId);
+
     await startServerUnit(validId, meta.memory_mb, {
       ...(options.runFixedImpl !== undefined ? { runFixedImpl: options.runFixedImpl } : {}),
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
@@ -518,6 +524,10 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     const validId = assertValidServerId(serverId);
     const status = await getUnitStatus(validId, options.runFixedImpl);
     return mapUnitState(status.activeState);
+  }
+
+  function serverDirOf(serverId: string): string {
+    return resolveServerDir(serversDir, assertValidServerId(serverId));
   }
 
   function listServers(): ServerMetadata[] {
@@ -677,6 +687,7 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
     getServerStatus,
     getServerStats: (serverId: string) => statsCollector.readStats(serverId),
     getServerState,
+    serverDirOf,
     listServers,
     updateServerSettings,
     ensureUniquePort,
@@ -696,6 +707,8 @@ export interface ServerHandlerHooks {
   readonly onStateChanged?: (serverId: string) => void;
   /** Called after a server was deleted. */
   readonly onDeleted?: (serverId: string) => void;
+  /** Called after a server's settings were saved (port or sleep settings may have changed). */
+  readonly onSettingsUpdated?: (serverId: string) => void;
   /** Shared limiter for state changes made by restricted keys. */
   readonly flapLimiter?: FlapLimiter;
   /** Whether an account may only run the commands its grant lists. */
@@ -792,6 +805,7 @@ export function registerServerHandlers(
     if (body.sleep !== undefined) {
       hooks.sleepStore?.writeSettings(body.server_id, body.sleep);
     }
+    hooks.onSettingsUpdated?.(body.server_id);
     const sleep = hooks.sleepStore?.read(body.server_id)?.settings ?? null;
     ctx.sendEvent("server.settings.updated", { server, sleep });
   });

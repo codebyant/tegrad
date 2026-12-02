@@ -740,3 +740,74 @@ describe("sleep settings", () => {
     expect(existsSync(join(f.sleepDir, "sleepy.json"))).toBe(false);
   });
 });
+
+describe("beforeStart hook", () => {
+  const CREATE = {
+    server_id: "hooky",
+    name: "Hooky",
+    minecraft_version: "1.21.4",
+    loader: "vanilla" as const,
+    memory_mb: 1024,
+    jvm_args: [],
+    eula_accepted: true,
+  };
+
+  function makeFixture(beforeStart?: (serverId: string) => Promise<void>) {
+    const serversDir = makeTempDir("tegrad-rt-hook-");
+    const runDir = makeTempDir("tegrad-rt-hook-run-");
+    preinstallFakeJava(serversDir, 21);
+
+    const sysd = makeSystemdFake();
+    const order: string[] = [];
+    const manager = createServerManager({
+      serversDir,
+      runDir,
+      platform: "linux",
+      fetchImpl: makeFakeVanillaFetch(),
+      runFixedImpl: async (cmd, args) => {
+        order.push(`${cmd} ${args.join(" ")}`);
+        return sysd.runFixedImpl(cmd, args);
+      },
+      readMeminfoImpl: () => ({ memTotalMb: 16384, memAvailableMb: 12000 }),
+      now: () => 1_700_000_000_000,
+      beforeStart: async (serverId) => {
+        order.push(`beforeStart ${serverId}`);
+        await beforeStart?.(serverId);
+      },
+    });
+    return { manager, sysd, order };
+  }
+
+  test("runs after every check and right before systemd is asked to start", async () => {
+    const { manager, sysd, order } = makeFixture();
+    await manager.createServer(CREATE);
+    order.length = 0;
+
+    await manager.startServer("hooky");
+
+    const hook = order.indexOf("beforeStart hooky");
+    const start = order.findIndex((entry) => entry.startsWith("systemctl start"));
+    expect(hook).toBeGreaterThanOrEqual(0);
+    expect(start).toBeGreaterThan(hook);
+    expect(sysd.states.get("tegrad-server@hooky.service")).toBe("active");
+
+    manager.close();
+  });
+
+  test("a failing beforeStart reaches the caller and systemd is never asked to start", async () => {
+    const { manager, sysd, order } = makeFixture(async () => {
+      throw new Error("port is still held");
+    });
+    await manager.createServer(CREATE);
+    order.length = 0;
+
+    await expect(manager.startServer("hooky")).rejects.toThrow("port is still held");
+    expect(order).toContain("beforeStart hooky");
+    expect(
+      sysd.commands.some((command) => command.cmd === "systemctl" && command.args[0] === "start"),
+    ).toBe(false);
+    expect(sysd.states.get("tegrad-server@hooky.service")).toBeUndefined();
+
+    manager.close();
+  });
+});

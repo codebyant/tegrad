@@ -8,7 +8,7 @@ export const hostInfoBodySchema = z.object({}).strict();
 export type HostInfoBody = z.infer<typeof hostInfoBodySchema>;
 
 /** Capabilities this agent build announces in `host.info`, so clients can adapt. */
-export const AGENT_FEATURES = ["grant_commands", "status_players", "audit"] as const;
+export const AGENT_FEATURES = ["grant_commands", "status_players", "audit", "sleep_mode"] as const;
 
 export const hostInfoResultSchema = z.object({
   memory_total_mb: z.number().int().nonnegative(),
