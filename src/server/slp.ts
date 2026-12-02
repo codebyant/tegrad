@@ -19,6 +19,12 @@ export interface SlpResult {
   readonly version: string | null;
 }
 
+export interface SlpDetailed {
+  readonly result: SlpResult;
+  /** The status JSON exactly as the server sent it, parsed to an object. */
+  readonly raw: Record<string, unknown>;
+}
+
 const chatComponentSchema: z.ZodType<unknown> = z.lazy(() =>
   z
     .object({
@@ -162,11 +168,14 @@ function readString(data: Buffer): string | null {
   return data.subarray(start, end).toString("utf8");
 }
 
-function parseStatusJson(json: string): SlpResult | null {
+function parseStatusJson(json: string): SlpDetailed | null {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
   } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return null;
   }
   const parsed = statusResponseSchema.safeParse(raw);
@@ -175,20 +184,23 @@ function parseStatusJson(json: string): SlpResult | null {
   }
   const versionName = parsed.data.version?.name;
   return {
-    online: parsed.data.players.online,
-    max: parsed.data.players.max,
-    motd: stripFormatting(motdFromDescription(parsed.data.description)),
-    version: versionName !== undefined && versionName.length > 0 ? versionName : null,
+    result: {
+      online: parsed.data.players.online,
+      max: parsed.data.players.max,
+      motd: stripFormatting(motdFromDescription(parsed.data.description)),
+      version: versionName !== undefined && versionName.length > 0 ? versionName : null,
+    },
+    raw: raw as Record<string, unknown>,
   };
 }
 
-function pingOnce(host: string, port: number, timeoutMs: number): Promise<SlpResult | null> {
+function pingOnce(host: string, port: number, timeoutMs: number): Promise<SlpDetailed | null> {
   return new Promise((resolve) => {
     let buffer = Buffer.alloc(0);
     let active: { terminate(): void } | null = null;
     let settled = false;
 
-    const finish = (result: SlpResult | null): void => {
+    const finish = (result: SlpDetailed | null): void => {
       if (settled) {
         return;
       }
@@ -260,13 +272,19 @@ function pingOnce(host: string, port: number, timeoutMs: number): Promise<SlpRes
   });
 }
 
-const cache = new Map<string, { readonly result: SlpResult | null; readonly expiresAt: number }>();
+const cache = new Map<
+  string,
+  { readonly detailed: SlpDetailed | null; readonly expiresAt: number }
+>();
 
-/** Queries a local Minecraft server's status, or returns null when it cannot answer. */
-export async function pingLocalServer(
+/**
+ * Queries a local Minecraft server's status and keeps the raw JSON, or returns null when it
+ * cannot answer.
+ */
+export async function pingLocalServerDetailed(
   port: number,
   options: { timeoutMs?: number; host?: string } = {},
-): Promise<SlpResult | null> {
+): Promise<SlpDetailed | null> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     return null;
   }
@@ -275,9 +293,18 @@ export async function pingLocalServer(
   const key = `${host}:${port}`;
   const cached = cache.get(key);
   if (cached !== undefined && cached.expiresAt > Date.now()) {
-    return cached.result;
+    return cached.detailed;
   }
-  const result = await pingOnce(host, port, timeoutMs);
-  cache.set(key, { result, expiresAt: Date.now() + CACHE_TTL_MS });
-  return result;
+  const detailed = await pingOnce(host, port, timeoutMs);
+  cache.set(key, { detailed, expiresAt: Date.now() + CACHE_TTL_MS });
+  return detailed;
+}
+
+/** Queries a local Minecraft server's status, or returns null when it cannot answer. */
+export async function pingLocalServer(
+  port: number,
+  options: { timeoutMs?: number; host?: string } = {},
+): Promise<SlpResult | null> {
+  const detailed = await pingLocalServerDetailed(port, options);
+  return detailed?.result ?? null;
 }

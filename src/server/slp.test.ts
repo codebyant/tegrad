@@ -3,7 +3,12 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServerState, ServerStatusChanged } from "../protocol";
-import { motdFromDescription, pingLocalServer, stripFormatting } from "./slp";
+import {
+  motdFromDescription,
+  pingLocalServer,
+  pingLocalServerDetailed,
+  stripFormatting,
+} from "./slp";
 import { createServerStatusWatcher } from "./status-watcher";
 
 const servers: Array<{ stop(force?: boolean): void }> = [];
@@ -93,6 +98,22 @@ describe("server list ping", () => {
     expect(result?.max).toBe(20);
     expect(result?.motd).toBe("Hello World!");
     expect(result?.version).toBe("1.21.4");
+  });
+
+  test("keeps the raw status JSON, including fields the result does not read", async () => {
+    const status = {
+      version: { name: "1.21.4", protocol: 765 },
+      players: { online: 1, max: 20 },
+      description: "Hello",
+      favicon: "data:image/png;base64,AAAA",
+      forgeData: { channels: [{ res: "minecraft:brand", version: "1.0" }] },
+    };
+    const port = listen(statusPacket(JSON.stringify(status)));
+
+    const detailed = await pingLocalServerDetailed(port, { timeoutMs: 1_000 });
+
+    expect(detailed?.result.online).toBe(1);
+    expect(detailed?.raw).toEqual(status);
   });
 
   test("returns null when the server does not answer within the timeout", async () => {
