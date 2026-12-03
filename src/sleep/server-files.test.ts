@@ -107,6 +107,27 @@ describe("server.properties", () => {
     expect(readSleepProperties(dir).max_players).toBe(0);
   });
 
+  test("escapes are undone and a repeated key keeps the last value, like the game", () => {
+    const dir = makeServerDir();
+    writeFileSync(
+      join(dir, "server.properties"),
+      [
+        "motd=first",
+        "max-players=5",
+        "motd=Servidor do Jo\\u00e3o \\",
+        "    na casa",
+        "max-players=8",
+        "",
+      ].join("\n"),
+    );
+
+    expect(readSleepProperties(dir)).toEqual({
+      server_ip: "",
+      max_players: 8,
+      motd: "Servidor do João na casa",
+    });
+  });
+
   test("a missing file reads as the defaults", () => {
     expect(readSleepProperties(makeServerDir())).toEqual({
       server_ip: "",

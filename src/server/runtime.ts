@@ -64,6 +64,7 @@ import {
   secureTree,
 } from "./permissions";
 import { type ListeningPorts, nextFreeServerPort } from "./ports";
+import { parsePropertiesText } from "./properties-file";
 import {
   getEffectiveLaunchTarget,
   isEulaAccepted,
@@ -113,19 +114,12 @@ function readMotdFromProperties(serverDir: string): string | null {
   } catch {
     return null;
   }
-  for (const line of content.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#") || trimmed.startsWith("!")) {
-      continue;
-    }
-    const match = /^motd\s*[=:]\s*(.*)$/.exec(trimmed);
-    if (match === null) {
-      continue;
-    }
-    const motd = stripFormatting(match[1] ?? "");
-    return motd.length > 0 ? motd : null;
+  const raw = parsePropertiesText(content).get("motd");
+  if (raw === undefined) {
+    return null;
   }
-  return null;
+  const motd = stripFormatting(raw);
+  return motd.length > 0 ? motd : null;
 }
 
 export interface ServerManagerOptions {
@@ -570,9 +564,11 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       permissions: permissionContext,
     });
 
+    // online-mode is the owner's choice once the server exists: a new server starts
+    // with it on, and saving other settings keeps whatever the owner set.
     writeServerProperties(serverDir, {
       port: nextPort,
-      forceOnlineMode: true,
+      forceOnlineMode: false,
       permissions: permissionContext,
     });
 
