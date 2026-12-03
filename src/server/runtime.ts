@@ -570,9 +570,11 @@ export function createServerManager(options: ServerManagerOptions = {}): ServerM
       permissions: permissionContext,
     });
 
+    // online-mode is the owner's choice once the server exists: a new server starts
+    // with it on, and saving other settings keeps whatever the owner set.
     writeServerProperties(serverDir, {
       port: nextPort,
-      forceOnlineMode: true,
+      forceOnlineMode: false,
       permissions: permissionContext,
     });
 

@@ -196,10 +196,11 @@ describe("ServerManager lifecycle and command integration", () => {
       expect((err as ProtocolError).code).toBe("eula_not_accepted");
     }
 
-    // Even if someone manually enables RCON in server.properties, update_settings forces it back to false
+    // Even if someone manually enables RCON in server.properties, update_settings forces it
+    // back to false, while online-mode stays as the owner left it.
     writeFileSync(
       join(srvDir, "server.properties"),
-      "server-port=25565\nenable-rcon=true\nmotd=Hi\n",
+      "server-port=25565\nenable-rcon=true\nonline-mode=false\nmotd=Hi\n",
     );
 
     const updated = manager.updateServerSettings({
@@ -215,6 +216,8 @@ describe("ServerManager lifecycle and command integration", () => {
     expect(updatedProps).toContain("server-port=25570");
     expect(updatedProps).toContain("enable-rcon=false");
     expect(updatedProps).toContain("motd=Hi");
+    expect(updatedProps).toContain("online-mode=false");
+    expect(updatedProps).not.toContain("online-mode=true");
 
     const updatedStart = readFileSync(join(srvDir, "start.sh"), "utf8");
     expect(updatedStart).toContain("-Xms3072M -Xmx3072M");
