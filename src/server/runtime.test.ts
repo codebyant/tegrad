@@ -715,7 +715,12 @@ describe("sleep settings", () => {
     // Escaped as the launcher and the game write it, and repeated: the last one wins.
     writeFileSync(
       join(f.serversDir, "sleepy", "server.properties"),
-      ["motd=old", "motd=Servidor do Jo\\u00e3o\\: \\u00a7aol\\u00e1", "server-port=25565", ""].join("\n"),
+      [
+        "motd=old",
+        "motd=Servidor do Jo\\u00e3o\\: \\u00a7aol\\u00e1",
+        "server-port=25565",
+        "",
+      ].join("\n"),
     );
 
     await f.send("server.status", { server_id: "sleepy" });
