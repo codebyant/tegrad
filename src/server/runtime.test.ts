@@ -646,6 +646,7 @@ describe("sleep settings", () => {
 
     return {
       manager,
+      serversDir,
       sleepDir,
       async send(type: string, body: unknown): Promise<void> {
         counter++;
@@ -706,6 +707,19 @@ describe("sleep settings", () => {
     expect(status.sleep_error).toBeNull();
     expect(status.last_boot_ms).toBeNull();
     expect(status.whitelist_count).toBeNull();
+  });
+
+  test("server.status reads the MOTD from server.properties like the game does", async () => {
+    const f = makeSleepFixture();
+    await f.manager.createServer(CREATE);
+    // Escaped as the launcher and the game write it, and repeated: the last one wins.
+    writeFileSync(
+      join(f.serversDir, "sleepy", "server.properties"),
+      ["motd=old", "motd=Servidor do Jo\\u00e3o\\: \\u00a7aol\\u00e1", "server-port=25565", ""].join("\n"),
+    );
+
+    await f.send("server.status", { server_id: "sleepy" });
+    expect(f.eventBody("server.status.result").motd).toBe("Servidor do João: olá");
   });
 
   test("update_settings stores the sleep settings and status reports them back", async () => {

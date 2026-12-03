@@ -5,6 +5,7 @@ import { closeSync, constants as fsConstants, fstatSync, readSync } from "node:f
 import { resolve } from "node:path";
 import { z } from "zod";
 import { openBeneath } from "../server/open-beneath";
+import { parsePropertiesText } from "../server/properties-file";
 
 export const WHITELIST_FILE = "whitelist.json";
 export const SERVER_PROPERTIES_FILE = "server.properties";
@@ -16,8 +17,6 @@ const MAX_MAX_PLAYERS = 100_000;
 
 const whitelistEntrySchema = z.object({ name: z.string() });
 const whitelistFileSchema = z.array(z.unknown());
-
-const propertiesLineRegex = /^([a-zA-Z0-9_.-]+)\s*(?:[=:]|\s)\s*(.*)$/;
 
 /**
  * Reads a file the Minecraft process owns without following a symbolic link and
@@ -116,29 +115,13 @@ export function readSleepProperties(serverDir: string): SleepProperties {
     return defaults;
   }
 
-  let serverIp: string | null = null;
-  let maxPlayers: number | null = null;
-  let motd: string | null = null;
-
-  for (const rawLine of content.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#") || trimmed.startsWith("!")) {
-      continue;
-    }
-    const match = propertiesLineRegex.exec(trimmed);
-    if (match === null) {
-      continue;
-    }
-    const key = (match[1] ?? "").toLowerCase();
-    const value = (match[2] ?? "").trim();
-    if (key === "server-ip" && serverIp === null) {
-      serverIp = value;
-    } else if (key === "max-players" && maxPlayers === null) {
-      maxPlayers = parseMaxPlayers(value);
-    } else if (key === "motd" && motd === null) {
-      motd = value;
-    }
-  }
+  // Same reading as the game: escapes undone and, for a repeated key, the last one.
+  const values = parsePropertiesText(content);
+  const serverIp = values.get("server-ip")?.trim() ?? null;
+  const rawMaxPlayers = values.get("max-players");
+  const maxPlayers = rawMaxPlayers === undefined ? null : parseMaxPlayers(rawMaxPlayers.trim());
+  const rawMotd = values.get("motd");
+  const motd = rawMotd === undefined ? null : rawMotd.trim();
 
   return {
     server_ip: serverIp ?? "",
