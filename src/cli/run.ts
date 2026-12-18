@@ -474,7 +474,7 @@ export async function createAgentRuntime(
   registerTunnelHandlers(queue, tunnelManager, playitAccount);
 
   const connection = createAgentConnection({
-    apiUrl: config.apiUrl,
+    apiUrl: config.relayUrl,
     agentId,
     logger,
     answerHello: (hello) => signAgentAuth({ agentKeyPair, hello, ts: (options.now ?? Date.now)() }),

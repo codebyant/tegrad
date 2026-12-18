@@ -136,7 +136,10 @@ describe("E2E local WebSocket ping/pong", () => {
     const { configPath, trustPath } = getStatePaths(stateDir);
     writeFileSync(
       configPath,
-      JSON.stringify({ api_url: `http://127.0.0.1:${server.port}` }),
+      JSON.stringify({
+        api_url: `http://127.0.0.1:${server.port}`,
+        relay_url: `ws://127.0.0.1:${server.port}`,
+      }),
       "utf8",
     );
     writeFileSync(
@@ -323,7 +326,11 @@ describe("E2E local WebSocket ping/pong", () => {
 
     const apiBase = `http://127.0.0.1:${server.port}`;
     const { configPath } = getStatePaths(stateDir);
-    writeFileSync(configPath, JSON.stringify({ api_url: apiBase }), "utf8");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ api_url: apiBase, relay_url: apiBase.replace("http:", "ws:") }),
+      "utf8",
+    );
 
     const vault = createVault({
       password: "correct-horse-battery-staple-99!",
