@@ -133,13 +133,6 @@ describe("CLI", () => {
     expect(afterStatus.stdout).toContain("trusted_accounts: 0");
   });
 
-  test("run fails clearly when config.json is missing", async () => {
-    const dir = makeTempDir();
-    const res = await invokeCli(["run"], { TEGRAD_STATE_DIR: dir });
-    expect(res.code).toBe(1);
-    expect(res.stderr).toContain("config.json");
-  });
-
   test("run refuses to start as root (euid 0) unless TEGRAD_ALLOW_ROOT=1", async () => {
     const dir = makeTempDir();
     let stdout = "";

@@ -26,7 +26,6 @@ From a locally built binary:
 
 Optional flags:
 
-- `--api-url https://...`: writes `api_url` to `/var/lib/tegrad/config.json` (otherwise created once with `https://api.tegramc.com` and preserved on updates).
 - `--allow-lan <cidr>`: allows a private/LAN CIDR in the server network drop-in (can be repeated).
 - `--require-network-isolation`: fail the installation with a non-zero exit code if the active `IPAddressDeny` self-test detects that cgroup BPF filtering is not enforced (or cannot run).
 

@@ -98,11 +98,9 @@ describe("state files", () => {
     expect(readdirSync(dir)).toEqual(["sample.json"]);
   });
 
-  test("loadConfig validates presence, JSON, and https requirement", () => {
+  test("loadConfig validates JSON and https requirement", () => {
     const dir = makeTempDir();
     const { configPath } = getStatePaths(dir);
-
-    expect(() => loadConfig(dir)).toThrow(StateError);
 
     writeFileSync(configPath, "{not-json", "utf8");
     expect(() => loadConfig(dir)).toThrow(StateError);

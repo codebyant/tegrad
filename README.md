@@ -17,6 +17,22 @@ bun run typecheck
 bun run test
 ```
 
+## Configuration
+
+`config.json` in the state dir is optional. Production needs none. For local development it can override the endpoints:
+
+```json
+{
+  "api_url": "http://localhost:3000",
+  "relay_url": "ws://localhost:3200"
+}
+```
+
+- `api_url` (default `https://api.tegramc.com`): signed HTTP requests.
+- `relay_url` (default `wss://relay.tegramc.com`): the agent WebSocket.
+
+`http://` and `ws://` are accepted only for localhost with `TEGRAD_ALLOW_INSECURE=1`. These overrides are for local development only.
+
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

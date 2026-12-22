@@ -28,7 +28,6 @@ POLKIT_RULES_DIR="/etc/polkit-1/rules.d"
 POLKIT_RULE_FILE="/etc/polkit-1/rules.d/50-tegrad.rules"
 TMPFILES_FILE="/etc/tmpfiles.d/tegrad.conf"
 
-DEFAULT_API_URL="https://api.tegramc.com"
 RELEASE_BASE_URL="https://github.com/codebyant/tegrad/releases/download"
 NETWORK_DENY_RANGES="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 127.0.0.0/8 fc00::/7 fe80::/10 ::1/128"
 RELEASE_PUBLIC_KEY_PEM='-----BEGIN PUBLIC KEY-----
@@ -63,7 +62,6 @@ Usage: install.sh [options]
 Install or update tegrad (idempotent):
   --binary <path>       Install a local tegrad binary
   --version <vX.Y.Z>    Download release binary and verify Ed25519 signature + SHA256SUMS
-  --api-url <url>       Write api_url to /var/lib/tegrad/config.json (must be https://)
   --allow-lan <cidr>            Allow a LAN CIDR in IPAddressAllow (repeatable)
   --require-network-isolation   Fail installation if the active IPAddressDeny self-test fails
 
@@ -453,24 +451,6 @@ render_network_dropin() {
   fi
 }
 
-validate_api_url() {
-  _au_url="$1"
-  case "$_au_url" in
-    https://*) ;;
-    *) die "--api-url must start with https://" ;;
-  esac
-  # Reject whitespace, quotes, backslashes, or embedded credentials
-  case "$_au_url" in
-    *[[:space:]]*|*\"*|*\\*|*@*)
-      die "--api-url contains forbidden characters or embedded credentials"
-      ;;
-  esac
-  _au_rest="${_au_url#https://}"
-  if [ -z "$_au_rest" ] || [ "${_au_rest#/}" != "$_au_rest" ]; then
-    die "--api-url must include a valid host"
-  fi
-}
-
 validate_version() {
   _ver="$1"
   case "$_ver" in
@@ -797,21 +777,12 @@ sync_tegrad_service() {
   fi
 }
 
+# config.json is optional (defaults live in tegrad); never create it, only keep an existing one private.
 ensure_config() {
-  _cfg_url="$1"
-  _cfg_force="$2"
-
-  if [ -f "$TEGRAD_CONFIG_FILE" ] && [ "$_cfg_force" -eq 0 ]; then
+  if [ -f "$TEGRAD_CONFIG_FILE" ]; then
     chown "${TEGRAD_USER}:${TEGRAD_GROUP}" "$TEGRAD_CONFIG_FILE"
     chmod 0600 "$TEGRAD_CONFIG_FILE"
-    return 0
   fi
-
-  _cfg_tmp="${TEGRAD_CONFIG_FILE}.tmp.$$"
-  printf '{\n  "api_url": "%s"\n}\n' "$_cfg_url" > "$_cfg_tmp"
-  chown "${TEGRAD_USER}:${TEGRAD_GROUP}" "$_cfg_tmp"
-  chmod 0600 "$_cfg_tmp"
-  mv -f "$_cfg_tmp" "$TEGRAD_CONFIG_FILE"
 }
 
 write_network_isolation_result() {
@@ -1101,7 +1072,6 @@ do_uninstall() {
 main() {
   OPT_BINARY=""
   OPT_VERSION=""
-  OPT_API_URL=""
   OPT_ALLOW_LAN=""
   OPT_REQUIRE_NETWORK_ISOLATION=0
   OPT_UNINSTALL=0
@@ -1119,11 +1089,6 @@ main() {
       --version)
         [ "$#" -ge 2 ] || die "--version requires a version tag (e.g. v0.1.0)"
         OPT_VERSION="$2"
-        shift 2
-        ;;
-      --api-url)
-        [ "$#" -ge 2 ] || die "--api-url requires a URL"
-        OPT_API_URL="$2"
         shift 2
         ;;
       --allow-lan)
@@ -1177,9 +1142,6 @@ main() {
     if [ -n "$OPT_VERSION" ]; then
       validate_version "$OPT_VERSION"
     fi
-    if [ -n "$OPT_API_URL" ]; then
-      validate_api_url "$OPT_API_URL"
-    fi
   fi
 
   # Pre-flight checks before changing anything or escalating privileges
@@ -1200,7 +1162,6 @@ main() {
     set --
     [ -n "$OPT_BINARY" ] && set -- "$@" --binary "$OPT_BINARY"
     [ -n "$OPT_VERSION" ] && set -- "$@" --version "$OPT_VERSION"
-    [ -n "$OPT_API_URL" ] && set -- "$@" --api-url "$OPT_API_URL"
     # intentional word splitting on validated CIDR list
     # shellcheck disable=SC2086
     for _lan_c in $OPT_ALLOW_LAN; do
@@ -1259,11 +1220,7 @@ main() {
   _new_bin_hash=$(file_sha256 "$TEGRAD_BIN")
   install_wrapper
 
-  if [ -n "$OPT_API_URL" ]; then
-    ensure_config "$OPT_API_URL" 1
-  else
-    ensure_config "$DEFAULT_API_URL" 0
-  fi
+  ensure_config
 
   log_info "Installing systemd units, tmpfiles.d, and polkit rule..."
   render_template_file "${SCRIPT_DIR}/units/tegrad.service" "${SYSTEMD_DIR}/tegrad.service" 0644

@@ -47,6 +47,10 @@ import { getStatePaths } from "./paths";
 
 export const MAX_RECENT_REPLAY_IDS = 4096;
 
+/** Defaults for `api_url` and `relay_url`; production installs need no config.json. */
+export const DEFAULT_API_URL = "https://api.tegramc.com";
+export const DEFAULT_RELAY_URL = "wss://relay.tegramc.com";
+
 const STATE_DIR_MODE = 0o700;
 const SECRET_FILE_MODE = 0o600;
 
@@ -70,7 +74,8 @@ const rawUpdateConfigSchema = z
   .strict();
 
 const rawConfigSchema = z.object({
-  api_url: z.string().min(1),
+  api_url: z.string().min(1).optional(),
+  relay_url: z.string().min(1).optional(),
   link_url: z.string().min(1).optional(),
   cdn_host: z.string().min(1).optional(),
   tegra_cdn_host: z.string().min(1).optional(),
@@ -84,7 +89,10 @@ export interface AgentUpdateConfig {
 }
 
 export interface AgentConfig {
+  /** Signed HTTP requests. */
   readonly apiUrl: string;
+  /** Agent WebSocket (`/v1/agents/connect`). */
+  readonly relayUrl: string;
   readonly linkUrl?: string;
   readonly cdnHost?: string;
   readonly tegraCdnHost?: string;
@@ -271,6 +279,36 @@ export function validateApiUrl(apiUrl: string, allowInsecure: boolean): string {
   );
 }
 
+/** Same rules as `api_url`, with wss:// in place of https:// and ws:// in place of http://. */
+export function validateRelayUrl(relayUrl: string, allowInsecure: boolean): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(relayUrl);
+  } catch {
+    throw new StateError(`Invalid relay_url in config.json: "${relayUrl}"`);
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new StateError("relay_url must not contain embedded credentials");
+  }
+
+  if (parsed.protocol === "wss:") {
+    return parsed.toString();
+  }
+
+  if (
+    allowInsecure &&
+    parsed.protocol === "ws:" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+  ) {
+    return parsed.toString();
+  }
+
+  throw new StateError(
+    `relay_url must use wss:// (got ${parsed.protocol}//${parsed.host}); set TEGRAD_ALLOW_INSECURE=1 for ws://localhost or ws://127.0.0.1 in development`,
+  );
+}
+
 export function validateLinkUrl(linkUrl: string): string {
   let parsed: URL;
   try {
@@ -368,18 +406,16 @@ export interface LoadConfigOptions {
 
 export function loadConfig(stateDir: string, options: LoadConfigOptions = {}): AgentConfig {
   const { configPath } = getStatePaths(stateDir);
-  if (!existsSync(configPath)) {
-    throw new StateError(`Missing config.json at ${configPath}`);
-  }
-
-  const raw = readJsonFile(configPath, "config.json");
+  // config.json is optional: without it every key takes its default.
+  const raw = existsSync(configPath) ? readJsonFile(configPath, "config.json") : {};
   const parsed = rawConfigSchema.safeParse(raw);
   if (!parsed.success) {
     throw new StateError(`Invalid config.json at ${configPath}`);
   }
 
   const allowInsecure = options.allowInsecure ?? isInsecureAllowed(options.env);
-  const apiUrl = validateApiUrl(parsed.data.api_url, allowInsecure);
+  const apiUrl = validateApiUrl(parsed.data.api_url ?? DEFAULT_API_URL, allowInsecure);
+  const relayUrl = validateRelayUrl(parsed.data.relay_url ?? DEFAULT_RELAY_URL, allowInsecure);
   const linkUrl =
     parsed.data.link_url !== undefined ? validateLinkUrl(parsed.data.link_url) : undefined;
   const cdnHost =
@@ -402,6 +438,7 @@ export function loadConfig(stateDir: string, options: LoadConfigOptions = {}): A
   }
   return {
     apiUrl,
+    relayUrl,
     ...(linkUrl !== undefined ? { linkUrl } : {}),
     ...(cdnHost !== undefined ? { cdnHost } : {}),
     ...(tegraCdnHost !== undefined ? { tegraCdnHost } : {}),

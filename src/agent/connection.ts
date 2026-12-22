@@ -108,8 +108,8 @@ export function buildConnectUrl(apiUrl: string, agentId: KeyId): string {
     url.protocol = "wss:";
   } else if (url.protocol === "http:") {
     url.protocol = "ws:";
-  } else {
-    throw new Error(`Unsupported api_url protocol: ${url.protocol}`);
+  } else if (url.protocol !== "wss:" && url.protocol !== "ws:") {
+    throw new Error(`Unsupported connect URL protocol: ${url.protocol}`);
   }
 
   const basePath = url.pathname.replace(/\/+$/, "");
