@@ -91,6 +91,35 @@ export const agentAuditListResultSchema = z
   .strict();
 export type AgentAuditListResult = z.infer<typeof agentAuditListResultSchema>;
 
+/** `refresh` asks the release channel; without it the agent answers with what it knows. */
+export const agentUpdateCheckBodySchema = z.object({ refresh: z.boolean().optional() }).strict();
+export type AgentUpdateCheckBody = z.infer<typeof agentUpdateCheckBodySchema>;
+
+/** Empty on purpose: the caller never picks the version, the URL or the file. */
+export const agentUpdateApplyBodySchema = z.object({}).strict();
+export type AgentUpdateApplyBody = z.infer<typeof agentUpdateApplyBodySchema>;
+
+export const AGENT_UPDATE_STATES = ["idle", "downloading", "applying", "failed"] as const;
+export const agentUpdateStateSchema = z.enum(AGENT_UPDATE_STATES);
+export type AgentUpdateState = z.infer<typeof agentUpdateStateSchema>;
+
+/** Result of both update commands. After `applying` the agent restarts, so ask again. */
+export const agentUpdateStatusSchema = z.object({
+  current_version: z.string().min(1).max(128),
+  latest_version: z.string().min(1).max(128).nullable(),
+  update_available: z.boolean(),
+  channel: z.enum(["stable", "beta", "nightly"]),
+  /** Whether the agent also updates by itself. */
+  auto: z.boolean(),
+  state: agentUpdateStateSchema,
+  target_version: z.string().min(1).max(128).nullable(),
+  last_check_at: z.number().int().nonnegative().nullable(),
+  last_error: z
+    .object({ code: z.string().min(1).max(64), at: z.number().int().nonnegative() })
+    .nullable(),
+});
+export type AgentUpdateStatus = z.infer<typeof agentUpdateStatusSchema>;
+
 export const agentSubscribeCommand = defineCommand({
   type: "agent.subscribe",
   level: "session",
@@ -126,12 +155,28 @@ export const agentAuditListCommand = defineCommand({
   body: agentAuditListBodySchema,
 });
 
+export const agentUpdateCheckCommand = defineCommand({
+  type: "agent.update.check",
+  level: "session",
+  minRole: "viewer",
+  body: agentUpdateCheckBodySchema,
+});
+
+export const agentUpdateApplyCommand = defineCommand({
+  type: "agent.update.apply",
+  level: "sudo",
+  minRole: "admin",
+  body: agentUpdateApplyBodySchema,
+});
+
 export const AGENT_COMMANDS = [
   agentSubscribeCommand,
   agentUnsubscribeCommand,
   agentMembersSetCommand,
   agentMembersRevokeCommand,
   agentAuditListCommand,
+  agentUpdateCheckCommand,
+  agentUpdateApplyCommand,
 ] as const;
 
 export function registerAgentCommands(registry: CommandRegistry): CommandRegistry {

@@ -103,6 +103,32 @@ describe("channels and version parsing", () => {
     ).toBe(true);
   });
 
+  test("a build with an alpha or unrecognised version can still move to a newer release", () => {
+    for (const [installed, candidate, expected] of [
+      ["1.2.1-alpha.1", "1.2.2", true],
+      ["1.2.1-alpha.1", "1.2.1", true],
+      ["v1.2.1-alpha.1", "1.3.0", true],
+      ["1.2.1-alpha.1", "1.2.0", false],
+      ["1.2.1-alpha.1", "1.2.1-beta.1", true],
+      ["1.2.1-rc.1", "1.2.1-beta.1", false],
+      ["1.2.1-rc.1", "1.2.1", true],
+      ["1.2.1+local", "1.2.1", false],
+      ["1.2.1+local", "1.2.2", true],
+      ["dev", "0.0.1", true],
+      ["", "1.0.0", true],
+    ] as const) {
+      expect([installed, candidate, shouldUpdate(installed, candidate)]).toEqual([
+        installed,
+        candidate,
+        expected,
+      ]);
+    }
+  });
+
+  test("a release itself must still use a published version format", () => {
+    expect(() => shouldUpdate("1.0.0", "1.2.1-alpha.1")).toThrow(UpdateError);
+  });
+
   test("formatNightlyTag emits UTC YYYYMMDDHHmm tag", () => {
     const dt = new Date(Date.UTC(2026, 10, 22, 6, 5, 30));
     expect(formatNightlyTag("0.2.0-beta.1", dt)).toBe("v0.2.0-nightly.202611220605");

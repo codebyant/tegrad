@@ -10,6 +10,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readFileSync,
   renameSync,
   type Stats,
   unlinkSync,
@@ -27,6 +28,7 @@ import {
   writeFileAtomic,
 } from "../agent";
 import { type PublicKey, ready } from "../crypto";
+import type { AgentUpdateStatus } from "../protocol";
 import { VERSION } from "../version";
 import { type ReleaseChannel, releaseChannelSchema, shouldUpdate } from "./channels";
 import { UpdateError } from "./errors";
@@ -41,8 +43,28 @@ import { assertReleaseKeyAllowed, getReleasePublicKey } from "./release-key";
 export const DEFAULT_UPDATE_CHANNEL: ReleaseChannel = "stable";
 export const DEFAULT_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export const DEFAULT_UPDATE_JITTER_RATIO = 0.1;
-export const DEFAULT_MANIFEST_BASE_URL =
-  "https://github.com/codebyant/tegrad/releases/latest/download";
+/** First check after the agent starts: 1 to 3 minutes, so a new install does not wait hours. */
+export const DEFAULT_FIRST_CHECK_DELAY_MS = 2 * 60 * 1000;
+export const DEFAULT_FIRST_CHECK_JITTER_RATIO = 0.5;
+/** Automatic checks leave a version that failed to install alone for this long. */
+export const FAILED_UPDATE_RETRY_MS = 24 * 60 * 60 * 1000;
+/** How long the root-owned applicator may take before an update counts as failed. */
+export const APPLY_GRACE_MS = 2 * 60 * 1000;
+/** A requested check this soon after the previous one answers with what is known. */
+export const MIN_CHECK_INTERVAL_MS = 10_000;
+
+const RELEASES_URL = "https://github.com/codebyant/tegrad/releases";
+export const DEFAULT_MANIFEST_BASE_URL = `${RELEASES_URL}/latest/download`;
+
+/**
+ * GitHub's "latest" release never points to a prerelease, so the beta and nightly manifests
+ * are also published to a fixed `channel-<name>` release that always holds the newest one.
+ */
+export function defaultManifestBaseUrl(channel: ReleaseChannel): string {
+  return channel === "stable"
+    ? DEFAULT_MANIFEST_BASE_URL
+    : `${RELEASES_URL}/download/channel-${channel}`;
+}
 
 export const DEFAULT_ALLOWED_ASSET_HOSTS: readonly string[] = [
   "github.com",
@@ -58,6 +80,7 @@ export const DEFAULT_BINARY_TIMEOUT_MS = 120_000;
 export const STAGED_BINARY_NAME = "staged-tegrad";
 export const STAGED_MANIFEST_NAME = "staged-manifest.json";
 export const READY_FILE_NAME = "ready.json";
+export const ATTEMPT_FILE_NAME = "last-attempt.json";
 
 const UPDATE_DIR_MODE = 0o700;
 const STAGED_FILE_MODE = 0o600;
@@ -76,6 +99,31 @@ export const readyFileSchema = z
   .strict();
 
 export type ReadyFile = z.infer<typeof readyFileSchema>;
+
+/**
+ * Written right before `ready.json`. The update restarts the agent, so this is how the next
+ * process knows whether it is the new version or the old one put back by the rollback.
+ */
+export const attemptFileSchema = z
+  .object({
+    v: z.literal(1),
+    from_version: z.string().min(1),
+    target_version: z.string().min(1),
+    at: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type AttemptFile = z.infer<typeof attemptFileSchema>;
+
+function readAttempt(stateDir: string): AttemptFile | null {
+  try {
+    const raw = readFileSync(join(getStatePaths(stateDir).updateDir, ATTEMPT_FILE_NAME), "utf8");
+    const parsed = attemptFileSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 function isPosix(platform: NodeJS.Platform = process.platform): boolean {
   return platform !== "win32";
@@ -381,6 +429,8 @@ export interface CheckForUpdateOptions {
   readonly fetch?: FetchLike;
   readonly now?: () => number;
   readonly platform?: NodeJS.Platform;
+  /** Called once a newer release is confirmed, before its binary is downloaded. */
+  readonly onDownload?: (targetVersion: string) => void;
 }
 
 export type CheckForUpdateResult =
@@ -404,9 +454,16 @@ export type CheckForUpdateResult =
       readonly readyPath: string;
     };
 
-export async function checkForUpdate(
-  options: CheckForUpdateOptions,
-): Promise<CheckForUpdateResult> {
+interface LatestRelease {
+  readonly channel: ReleaseChannel;
+  readonly currentVersion: string;
+  readonly manifest: ReleaseManifest;
+  readonly needsUpdate: boolean;
+  readonly allowedHosts: ReadonlySet<string>;
+}
+
+/** Reads and verifies the channel manifest. Downloads and stages nothing. */
+export async function fetchLatestRelease(options: CheckForUpdateOptions): Promise<LatestRelease> {
   await ready();
 
   const publicKey = options.publicKey ?? getReleasePublicKey();
@@ -417,14 +474,10 @@ export async function checkForUpdate(
 
   const channel = options.channel ?? DEFAULT_UPDATE_CHANNEL;
   const currentVersion = options.currentVersion ?? VERSION;
-  const manifestBaseUrl = options.manifestBaseUrl ?? DEFAULT_MANIFEST_BASE_URL;
+  const manifestBaseUrl = options.manifestBaseUrl ?? defaultManifestBaseUrl(channel);
   const maxManifestBytes = options.maxManifestBytes ?? MAX_MANIFEST_BYTES;
-  const maxBinaryBytes = options.maxBinaryBytes ?? MAX_BINARY_BYTES;
   const manifestTimeoutMs = options.manifestTimeoutMs ?? DEFAULT_MANIFEST_TIMEOUT_MS;
-  const binaryTimeoutMs = options.binaryTimeoutMs ?? DEFAULT_BINARY_TIMEOUT_MS;
   const fetchImpl = options.fetch ?? fetch;
-  const now = options.now ?? (() => Date.now());
-  const platform = options.platform ?? process.platform;
 
   const manifestUrl = buildManifestUrl(manifestBaseUrl, channel);
   const manifestHost = new URL(manifestUrl).hostname.toLowerCase();
@@ -467,6 +520,20 @@ export async function checkForUpdate(
   const needsUpdate = shouldUpdate(currentVersion, manifest.version, {
     allowDowngrade: options.allowDowngrade === true,
   });
+  return { channel, currentVersion, manifest, needsUpdate, allowedHosts };
+}
+
+export async function checkForUpdate(
+  options: CheckForUpdateOptions,
+): Promise<CheckForUpdateResult> {
+  const { channel, currentVersion, manifest, needsUpdate, allowedHosts } =
+    await fetchLatestRelease(options);
+  const maxBinaryBytes = options.maxBinaryBytes ?? MAX_BINARY_BYTES;
+  const binaryTimeoutMs = options.binaryTimeoutMs ?? DEFAULT_BINARY_TIMEOUT_MS;
+  const fetchImpl = options.fetch ?? fetch;
+  const now = options.now ?? (() => Date.now());
+  const platform = options.platform ?? process.platform;
+
   if (!needsUpdate) {
     return {
       status: "up_to_date",
@@ -475,6 +542,8 @@ export async function checkForUpdate(
       latestVersion: manifest.version,
     };
   }
+
+  options.onDownload?.(manifest.version);
 
   // 4. Select architecture asset and validate HTTPS + allowed host + size cap
   const arch = options.arch ?? resolveReleaseArch(platform);
@@ -574,6 +643,18 @@ export async function checkForUpdate(
     dirMode: UPDATE_DIR_MODE,
   });
 
+  const stagedAt = now();
+  const attempt: AttemptFile = {
+    v: 1,
+    from_version: currentVersion,
+    target_version: manifest.version,
+    at: stagedAt,
+  };
+  writeFileAtomic(join(updateDir, ATTEMPT_FILE_NAME), `${JSON.stringify(attempt)}\n`, {
+    mode: STAGED_FILE_MODE,
+    dirMode: UPDATE_DIR_MODE,
+  });
+
   const readyPayload: ReadyFile = {
     v: 1,
     channel,
@@ -582,7 +663,7 @@ export async function checkForUpdate(
     arch,
     sha256,
     size,
-    staged_at: now(),
+    staged_at: stagedAt,
   };
 
   writeFileAtomic(readyPath, `${JSON.stringify(readyPayload, null, 2)}\n`, {
@@ -620,6 +701,7 @@ export interface AutoUpdaterOptions extends CheckForUpdateOptions {
   readonly auto?: boolean;
   readonly intervalMs?: number;
   readonly jitterRatio?: number;
+  readonly firstCheckDelayMs?: number;
   readonly timers?: TimerProvider;
   readonly random?: () => number;
   readonly logger?: Logger;
@@ -629,20 +711,46 @@ export interface AutoUpdaterOptions extends CheckForUpdateOptions {
 export interface AutoUpdater {
   start(): void;
   stop(): void;
+  /** Checks and, when there is a newer release, stages it for the applicator. */
   checkNow(): Promise<CheckForUpdateResult | null>;
   isRunning(): boolean;
+  /** What is known right now, without touching the network. */
+  status(): AgentUpdateStatus;
+  /** Looks for a newer release without installing it. */
+  refresh(): Promise<AgentUpdateStatus>;
+  /** Installs the newest release. Resolves once the download starts or there is nothing to do. */
+  apply(): Promise<AgentUpdateStatus>;
+}
+
+interface UpdateFailure {
+  readonly code: string;
+  readonly at: number;
 }
 
 export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
   const auto = options.auto ?? true;
   const intervalMs = options.intervalMs ?? DEFAULT_UPDATE_INTERVAL_MS;
   const jitterRatio = options.jitterRatio ?? DEFAULT_UPDATE_JITTER_RATIO;
+  const firstCheckDelayMs = options.firstCheckDelayMs ?? DEFAULT_FIRST_CHECK_DELAY_MS;
   const timers = options.timers ?? defaultTimers;
   const random = options.random ?? Math.random;
+  const now = options.now ?? (() => Date.now());
+  const channel = options.channel ?? DEFAULT_UPDATE_CHANNEL;
+  const currentVersion = options.currentVersion ?? VERSION;
+  const readyPath = join(getStatePaths(options.stateDir).updateDir, READY_FILE_NAME);
+  const startedAt = now();
 
   let running = false;
   let timerHandle: TimerHandle | null = null;
   let inFlight: Promise<CheckForUpdateResult | null> | null = null;
+  let refreshing: Promise<void> | null = null;
+
+  let latestVersion: string | null = null;
+  let lastCheckAt: number | null = null;
+  let lastError: UpdateFailure | null = null;
+  let downloading: string | null = null;
+  let downloadFailed: { readonly target: string; readonly failure: UpdateFailure } | null = null;
+  let downloadWaiters: (() => void)[] = [];
 
   function clearTimer(): void {
     if (timerHandle !== null) {
@@ -651,21 +759,98 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     }
   }
 
-  function scheduleNext(): void {
+  function schedule(delayMs: number): void {
     if (!running || !auto) {
       return;
     }
     clearTimer();
-    const delayMs = computeNextCheckDelayMs(intervalMs, jitterRatio, random);
     timerHandle = timers.setTimeout(() => {
       timerHandle = null;
       if (!running) return;
-      void runCheck().finally(() => {
-        if (running) {
-          scheduleNext();
-        }
+      void runAutomaticCheck().finally(() => {
+        schedule(computeNextCheckDelayMs(intervalMs, jitterRatio, random));
       });
     }, delayMs);
+  }
+
+  function recordCheck(version: string): void {
+    latestVersion = version;
+    lastCheckAt = now();
+    lastError = null;
+  }
+
+  function recordFailure(err: unknown): UpdateFailure {
+    const code = err instanceof UpdateError ? err.code : "unknown";
+    const failure = { code, at: now() };
+    lastCheckAt = failure.at;
+    lastError = failure;
+    options.logger?.warn("Update check failed", {
+      code,
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return failure;
+  }
+
+  /** The staged update as seen by this process; null once the version changed. */
+  function attemptState(): {
+    readonly target: string;
+    readonly at: number;
+    readonly failure: string | null;
+  } | null {
+    const attempt = readAttempt(options.stateDir);
+    if (attempt === null || attempt.from_version !== currentVersion) {
+      return null;
+    }
+    const waiting = existsSync(readyPath);
+    let failure: string | null = null;
+    if (!waiting && startedAt > attempt.at) {
+      failure = "rolled_back";
+    } else if (now() - attempt.at > APPLY_GRACE_MS) {
+      failure = waiting ? "apply_not_started" : "apply_failed";
+    }
+    return { target: attempt.target_version, at: attempt.at, failure };
+  }
+
+  function status(): AgentUpdateStatus {
+    const base = {
+      current_version: currentVersion,
+      latest_version: latestVersion,
+      update_available: latestVersion !== null && shouldUpdate(currentVersion, latestVersion),
+      channel,
+      auto,
+      last_check_at: lastCheckAt,
+      last_error: lastError,
+    };
+    if (downloading !== null) {
+      return { ...base, state: "downloading", target_version: downloading };
+    }
+    if (downloadFailed !== null) {
+      return {
+        ...base,
+        state: "failed",
+        target_version: downloadFailed.target,
+        last_error: downloadFailed.failure,
+      };
+    }
+    const attempt = attemptState();
+    if (attempt === null) {
+      return { ...base, state: "idle", target_version: null };
+    }
+    if (attempt.failure === null) {
+      return { ...base, state: "applying", target_version: attempt.target };
+    }
+    return {
+      ...base,
+      state: "failed",
+      target_version: attempt.target,
+      last_error: { code: attempt.failure, at: attempt.at },
+    };
+  }
+
+  function notifyDownloadWaiters(): void {
+    const waiters = downloadWaiters;
+    downloadWaiters = [];
+    for (const resolve of waiters) resolve();
   }
 
   async function runCheck(): Promise<CheckForUpdateResult | null> {
@@ -674,7 +859,16 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     }
     inFlight = (async () => {
       try {
-        const result = await checkForUpdate(options);
+        const result = await checkForUpdate({
+          ...options,
+          onDownload: (version) => {
+            recordCheck(version);
+            downloadFailed = null;
+            downloading = version;
+            options.onDownload?.(version);
+            notifyDownloadWaiters();
+          },
+        });
         if (result.status === "staged") {
           options.logger?.info("Staged verified update", {
             channel: result.channel,
@@ -683,6 +877,7 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
           });
           options.onStaged?.(result);
         } else {
+          recordCheck(result.latestVersion);
           options.logger?.debug("Agent is up to date", {
             channel: result.channel,
             version: result.currentVersion,
@@ -690,16 +885,50 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
         }
         return result;
       } catch (err) {
-        options.logger?.warn("Update check failed", {
-          code: err instanceof UpdateError ? err.code : "unknown",
-          message: err instanceof Error ? err.message : String(err),
-        });
+        const failure = recordFailure(err);
+        if (downloading !== null) {
+          downloadFailed = { target: downloading, failure };
+        }
         return null;
       } finally {
+        downloading = null;
         inFlight = null;
       }
     })();
     return inFlight;
+  }
+
+  function refreshLatest(): Promise<void> {
+    refreshing ??= (async () => {
+      try {
+        recordCheck((await fetchLatestRelease(options)).manifest.version);
+      } catch (err) {
+        recordFailure(err);
+      } finally {
+        refreshing = null;
+      }
+    })();
+    return refreshing;
+  }
+
+  /**
+   * A version that was rolled back would be staged again by the first check after the restart,
+   * restarting the agent over and over. Leave it alone for a day unless a newer one is out.
+   */
+  async function runAutomaticCheck(): Promise<void> {
+    const attempt = attemptState();
+    if (attempt !== null) {
+      if (attempt.failure === null) {
+        return;
+      }
+      if (now() - attempt.at < FAILED_UPDATE_RETRY_MS) {
+        await refreshLatest();
+        if (latestVersion === null || latestVersion === attempt.target) {
+          return;
+        }
+      }
+    }
+    await runCheck();
   }
 
   return {
@@ -708,7 +937,9 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
         return;
       }
       running = true;
-      scheduleNext();
+      schedule(
+        computeNextCheckDelayMs(firstCheckDelayMs, DEFAULT_FIRST_CHECK_JITTER_RATIO, random),
+      );
     },
 
     stop(): void {
@@ -722,6 +953,28 @@ export function createAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
 
     isRunning(): boolean {
       return running;
+    },
+
+    status,
+
+    async refresh(): Promise<AgentUpdateStatus> {
+      const recent = lastCheckAt !== null && now() - lastCheckAt < MIN_CHECK_INTERVAL_MS;
+      if (!recent && downloading === null) {
+        await refreshLatest();
+      }
+      return status();
+    },
+
+    async apply(): Promise<AgentUpdateStatus> {
+      const current = status().state;
+      if (current === "downloading" || current === "applying") {
+        return status();
+      }
+      const started = new Promise<void>((resolve) => {
+        downloadWaiters.push(resolve);
+      });
+      await Promise.race([started, runCheck()]);
+      return status();
     },
   };
 }

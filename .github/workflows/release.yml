@@ -137,3 +137,21 @@ jobs:
               --title "$TAG" \
               --notes "Automated nightly build ${TAG}"
           fi
+
+      # releases/latest never points to a prerelease, so agents on beta and nightly read
+      # their (signed) manifest from a fixed release that always holds the newest one.
+      - name: Update the channel manifest
+        if: steps.meta.outputs.channel != 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          set -eu
+          POINTER="channel-${CHANNEL}"
+          if ! gh release view "$POINTER" >/dev/null 2>&1; then
+            gh release create "$POINTER" \
+              --prerelease \
+              --title "Newest ${CHANNEL} build" \
+              --notes "Signed manifest of the newest ${CHANNEL} build, read by agents on that channel. Not a version to install."
+          fi
+          gh release upload "$POINTER" "dist/${CHANNEL}.json" --clobber

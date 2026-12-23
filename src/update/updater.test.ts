@@ -20,6 +20,7 @@ import {
   computeBytesSha256,
   computeNextCheckDelayMs,
   createAutoUpdater,
+  DEFAULT_FIRST_CHECK_DELAY_MS,
   DEFAULT_UPDATE_INTERVAL_MS,
   DEFAULT_UPDATE_JITTER_RATIO,
   MANIFEST_SCHEMA_VERSION,
@@ -91,6 +92,13 @@ function buildSignedManifest(
     },
   };
   return signManifest(unsigned, secretKey);
+}
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  expect(condition()).toBe(true);
 }
 
 describe("updater (checkForUpdate and createAutoUpdater)", () => {
@@ -355,7 +363,11 @@ describe("updater (checkForUpdate and createAutoUpdater)", () => {
     enabled.start();
     expect(enabled.isRunning()).toBe(true);
     expect(scheduled.length).toBe(1);
-    expect(scheduled[0]?.ms).toBe(DEFAULT_UPDATE_INTERVAL_MS);
+    // The first check comes soon after the start, the next ones at the regular interval.
+    expect(scheduled[0]?.ms).toBe(DEFAULT_FIRST_CHECK_DELAY_MS);
+    scheduled[0]?.fn();
+    await waitFor(() => scheduled.length === 2);
+    expect(scheduled[1]?.ms).toBe(DEFAULT_UPDATE_INTERVAL_MS);
     enabled.stop();
     expect(enabled.isRunning()).toBe(false);
   });

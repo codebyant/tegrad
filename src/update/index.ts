@@ -28,6 +28,7 @@ export {
   tryParseVersion,
 } from "./channels";
 export { UpdateError, type UpdateErrorCode } from "./errors";
+export { registerUpdateHandlers } from "./handlers";
 export {
   archFromAssetName,
   computeBytesSha256,
@@ -71,8 +72,12 @@ export {
   TEST_RELEASE_PUBLIC_KEY_BASE64URL,
 } from "./release-key";
 export {
+  APPLY_GRACE_MS,
+  ATTEMPT_FILE_NAME,
+  type AttemptFile,
   type AutoUpdater,
   type AutoUpdaterOptions,
+  attemptFileSchema,
   buildManifestUrl,
   type CheckForUpdateOptions,
   type CheckForUpdateResult,
@@ -81,14 +86,19 @@ export {
   createAutoUpdater,
   DEFAULT_ALLOWED_ASSET_HOSTS,
   DEFAULT_BINARY_TIMEOUT_MS,
+  DEFAULT_FIRST_CHECK_DELAY_MS,
   DEFAULT_MANIFEST_BASE_URL,
   DEFAULT_MANIFEST_TIMEOUT_MS,
   DEFAULT_UPDATE_CHANNEL,
   DEFAULT_UPDATE_INTERVAL_MS,
   DEFAULT_UPDATE_JITTER_RATIO,
+  defaultManifestBaseUrl,
   ensureSafeUpdateDir,
+  FAILED_UPDATE_RETRY_MS,
+  fetchLatestRelease,
   MAX_BINARY_BYTES,
   MAX_MANIFEST_BYTES,
+  MIN_CHECK_INTERVAL_MS,
   READY_FILE_NAME,
   type ReadyFile,
   readyFileSchema,
