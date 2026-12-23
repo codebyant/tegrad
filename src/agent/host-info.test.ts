@@ -175,7 +175,13 @@ describe("readHostInfo", () => {
       fibTriePath: join(dir, "no-fib-trie"),
     });
 
-    expect(info.features).toEqual(["grant_commands", "status_players", "audit", "sleep_mode"]);
+    expect(info.features).toEqual([
+      "grant_commands",
+      "status_players",
+      "audit",
+      "sleep_mode",
+      "agent_update",
+    ]);
     expect(hostInfoResultSchema.safeParse(info).success).toBe(true);
   });
 

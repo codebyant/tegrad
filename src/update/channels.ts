@@ -191,6 +191,40 @@ export function compareVersions(a: string | ParsedVersion, b: string | ParsedVer
   return 0;
 }
 
+const INSTALLED_RE =
+  /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z][0-9A-Za-z.-]*))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Compares a release with the version of the running build. Releases are always one of the
+ * published formats, but a build installed by hand can carry anything (`1.2.1-alpha.1`,
+ * `dev`), and it must still be able to move to a newer release. Its `X.Y.Z` decides first;
+ * on the same `X.Y.Z` a stable release is newer than any prerelease, and two prereleases
+ * compare by label. A version with no `X.Y.Z` is older than every release.
+ */
+function compareReleaseToInstalled(candidate: ParsedVersion, installed: string): -1 | 0 | 1 {
+  const known = tryParseVersion(installed);
+  if (known !== null) {
+    return compareVersions(candidate, known);
+  }
+
+  const match = INSTALLED_RE.exec(installed);
+  if (match === null) {
+    return 1;
+  }
+  const base =
+    compareNumbers(candidate.major, Number(match[1])) ||
+    compareNumbers(candidate.minor, Number(match[2])) ||
+    compareNumbers(candidate.patch, Number(match[3]));
+  if (base !== 0) {
+    return base;
+  }
+  const label = match[4]?.split(".")[0]?.toLowerCase();
+  if (candidate.channel === "stable") {
+    return label === undefined ? 0 : 1;
+  }
+  return label !== undefined && candidate.channel > label ? 1 : -1;
+}
+
 export interface ShouldUpdateOptions {
   readonly allowDowngrade?: boolean;
 }
@@ -200,7 +234,12 @@ export function shouldUpdate(
   candidateVersion: string | ParsedVersion,
   options: ShouldUpdateOptions = {},
 ): boolean {
-  const cmp = compareVersions(candidateVersion, currentVersion);
+  const candidate =
+    typeof candidateVersion === "string" ? parseVersion(candidateVersion) : candidateVersion;
+  const cmp =
+    typeof currentVersion === "string"
+      ? compareReleaseToInstalled(candidate, currentVersion)
+      : compareVersions(candidate, currentVersion);
   if (cmp > 0) {
     return true;
   }

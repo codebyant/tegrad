@@ -39,6 +39,15 @@ The installer is idempotent: re-running it updates the binary, units (`tegrad.se
 2. Re-verifies the Ed25519 manifest signature and SHA-256 hash on the root-owned copy (preventing TOCTOU tampering).
 3. Backs up the existing binary to `/opt/tegrad/bin/tegrad.prev`, swaps the new binary atomically, restarts `tegrad.service`, and automatically rolls back if the service fails to become active.
 
+The first check runs 1 to 3 minutes after the agent starts, then about every 6 hours. The owner can also check and update from the Tegra launcher (`agent.update.check` and `agent.update.apply`, the second one signed at the sudo level). Those commands carry no version, URL or file: the agent always installs the newest signed release of the channel set in its own `config.json`, through the same steps above.
+
+A version that failed to install and was rolled back is not retried automatically for 24 hours.
+
+Where the signed channel manifest comes from:
+
+- `stable`: `releases/latest/download/stable.json`.
+- `beta` and `nightly`: `releases/download/channel-<name>/<name>.json`, a fixed prerelease the release workflow updates, because GitHub never marks a prerelease as latest.
+
 ### Rotating the release signing key
 
 Builds embed the production public key. Tests use a well-known test public key (`TEST_RELEASE_PUBLIC_KEY_BASE64URL`). Auto-update, `verify-update`, and `apply-update` fail closed (`placeholder_release_key`) on test-key builds unless `TEGRAD_ALLOW_TEST_RELEASE_KEY=1` is set in the environment, and the release workflow blocks publishing with the test key.

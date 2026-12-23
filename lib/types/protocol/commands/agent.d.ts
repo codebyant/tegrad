@@ -131,6 +131,47 @@ export declare const agentAuditListResultSchema: z.ZodObject<{
     }, z.core.$strict>>;
 }, z.core.$strict>;
 export type AgentAuditListResult = z.infer<typeof agentAuditListResultSchema>;
+/** `refresh` asks the release channel; without it the agent answers with what it knows. */
+export declare const agentUpdateCheckBodySchema: z.ZodObject<{
+    refresh: z.ZodOptional<z.ZodBoolean>;
+}, z.core.$strict>;
+export type AgentUpdateCheckBody = z.infer<typeof agentUpdateCheckBodySchema>;
+/** Empty on purpose: the caller never picks the version, the URL or the file. */
+export declare const agentUpdateApplyBodySchema: z.ZodObject<{}, z.core.$strict>;
+export type AgentUpdateApplyBody = z.infer<typeof agentUpdateApplyBodySchema>;
+export declare const AGENT_UPDATE_STATES: readonly ["idle", "downloading", "applying", "failed"];
+export declare const agentUpdateStateSchema: z.ZodEnum<{
+    applying: "applying";
+    downloading: "downloading";
+    failed: "failed";
+    idle: "idle";
+}>;
+export type AgentUpdateState = z.infer<typeof agentUpdateStateSchema>;
+/** Result of both update commands. After `applying` the agent restarts, so ask again. */
+export declare const agentUpdateStatusSchema: z.ZodObject<{
+    current_version: z.ZodString;
+    latest_version: z.ZodNullable<z.ZodString>;
+    update_available: z.ZodBoolean;
+    channel: z.ZodEnum<{
+        beta: "beta";
+        nightly: "nightly";
+        stable: "stable";
+    }>;
+    auto: z.ZodBoolean;
+    state: z.ZodEnum<{
+        applying: "applying";
+        downloading: "downloading";
+        failed: "failed";
+        idle: "idle";
+    }>;
+    target_version: z.ZodNullable<z.ZodString>;
+    last_check_at: z.ZodNullable<z.ZodNumber>;
+    last_error: z.ZodNullable<z.ZodObject<{
+        code: z.ZodString;
+        at: z.ZodNumber;
+    }, z.core.$strip>>;
+}, z.core.$strip>;
+export type AgentUpdateStatus = z.infer<typeof agentUpdateStatusSchema>;
 export declare const agentSubscribeCommand: import("..").CommandDefinition<"agent.subscribe", {
     topics: ("server.backup" | "server.modpack" | "server.status")[];
 }>;
@@ -160,6 +201,10 @@ export declare const agentAuditListCommand: import("..").CommandDefinition<"agen
     before?: number | undefined;
     limit: number;
 }>;
+export declare const agentUpdateCheckCommand: import("..").CommandDefinition<"agent.update.check", {
+    refresh?: boolean | undefined;
+}>;
+export declare const agentUpdateApplyCommand: import("..").CommandDefinition<"agent.update.apply", Record<string, never>>;
 export declare const AGENT_COMMANDS: readonly [import("..").CommandDefinition<"agent.subscribe", {
     topics: ("server.backup" | "server.modpack" | "server.status")[];
 }>, import("..").CommandDefinition<"agent.unsubscribe", {
@@ -184,5 +229,7 @@ export declare const AGENT_COMMANDS: readonly [import("..").CommandDefinition<"a
     server_id?: string | undefined;
     before?: number | undefined;
     limit: number;
-}>];
+}>, import("..").CommandDefinition<"agent.update.check", {
+    refresh?: boolean | undefined;
+}>, import("..").CommandDefinition<"agent.update.apply", Record<string, never>>];
 export declare function registerAgentCommands(registry: CommandRegistry): CommandRegistry;

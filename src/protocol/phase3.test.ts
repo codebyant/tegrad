@@ -695,6 +695,8 @@ const MIN_ROLE: Record<string, Role> = {
   "agent.members.set": "admin",
   "agent.members.revoke": "admin",
   "agent.audit.list": "admin",
+  "agent.update.check": "viewer",
+  "agent.update.apply": "admin",
   "agent.revocations.set": "admin",
 };
 
@@ -723,6 +725,7 @@ describe("minimum roles", () => {
     for (const [type, level] of [
       ["server.backup.restore", "sudo"],
       ["server.delete", "sudo"],
+      ["agent.update.apply", "sudo"],
       ["agent.members.set", "account"],
       ["agent.members.revoke", "account"],
     ] as const) {

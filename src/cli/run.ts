@@ -66,7 +66,7 @@ import {
   type PlayitTunnelManager,
   registerTunnelHandlers,
 } from "../tunnel";
-import { type AutoUpdater, createAutoUpdater } from "../update";
+import { type AutoUpdater, createAutoUpdater, registerUpdateHandlers } from "../update";
 
 export const SHUTDOWN_DRAIN_TIMEOUT_MS = 10_000;
 
@@ -503,6 +503,8 @@ export async function createAgentRuntime(
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
   });
+
+  registerUpdateHandlers(queue, updater);
 
   let shutdownPromise: Promise<void> | null = null;
 
